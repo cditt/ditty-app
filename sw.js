@@ -1,4 +1,4 @@
-var CACHE_NAME = 'ditty-v23';
+var CACHE_NAME = 'ditty-v24';
 var URLS_TO_CACHE = [
   '/ditty-app/',
   '/ditty-app/index.html',
@@ -24,7 +24,8 @@ self.addEventListener('activate', function(event) {
     caches.keys().then(function(cacheNames) {
       return Promise.all(
         cacheNames.map(function(name) {
-          if (name !== CACHE_NAME) {
+          // Only this app's own old caches: the Vitals app shares this site
+          if (name.indexOf('ditty-') === 0 && name !== CACHE_NAME) {
             return caches.delete(name);
           }
         })
