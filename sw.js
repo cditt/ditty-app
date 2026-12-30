@@ -1,8 +1,9 @@
-var CACHE_NAME = 'ditty-v24';
+var CACHE_NAME = 'ditty-v25';
 var URLS_TO_CACHE = [
   '/ditty-app/',
   '/ditty-app/index.html',
   '/ditty-app/manifest.json',
+  '/ditty-app/foods-v1.json',
   '/ditty-app/icon-192.png',
   '/ditty-app/icon-512.png',
   'https://fonts.googleapis.com/css2?family=Special+Elite&family=Bebas+Neue&family=Courier+Prime:wght@400;700&display=swap'
