@@ -61,6 +61,12 @@ body{font-family:'Courier Prime',monospace;background-color:#f0dca8;background-i
 .stat-num{font-family:'Bebas Neue',cursive;font-size:30px;line-height:1;color:#b81c1c;}
 .stat-label{font-family:'Special Elite',cursive;font-size:13px;letter-spacing:1px;color:#7a6040;text-transform:uppercase;}
 .log-item{display:flex;justify-content:space-between;align-items:center;padding:6px 0;border-bottom:1px dashed #7a6040;}
+#fc-time,#edit-time{width:100%;min-height:52px;box-sizing:border-box;background:#fff8e0;color:#1a0d00;border:2px solid #2a1600;border-radius:0;font-family:'Courier Prime',monospace;font-size:18px;font-weight:bold;padding:8px;}
+.day-nav{display:flex;align-items:center;gap:8px;margin-bottom:8px;}
+.day-nav button{width:56px;height:48px;background:#1a0d00;color:#f0dca8;border:2px solid #1a0d00;font-size:20px;cursor:pointer;flex-shrink:0;}
+.day-nav button:disabled{opacity:0.25;}
+#day-name{flex:1;text-align:center;font-family:'Courier Prime',monospace;font-weight:bold;font-size:19px;color:#1a0d00;}
+#day-total{text-align:center;font-family:'Courier Prime',monospace;font-weight:bold;font-size:17px;color:#7a1010;margin-bottom:6px;}
 .log-item:last-child{border-bottom:none;}
 .log-name{font-family:'Special Elite',cursive;font-size:12px;color:#1a0d00;}
 .log-cat{font-size:13px;letter-spacing:1px;color:#7a6040;text-transform:uppercase;font-family:'Special Elite',cursive;}
@@ -407,6 +413,8 @@ select.fc-input{font-size:17px;padding:9px 8px;}
       <div><label>Carbs(g)</label><input type="number" id="edit-carbs" placeholder="0" style="margin-bottom:0;"></div>
       <div><label>Fat(g)</label><input type="number" id="edit-fat" placeholder="0" style="margin-bottom:0;"></div>
     </div>
+    <label>Time</label>
+    <input type="time" id="edit-time">
     <label>Category</label>
     <select id="edit-category">
       <option>breakfast</option><option>lunch</option><option>dinner</option><option>snacks</option><option>drinks</option><option>exercise</option><option>water</option>
@@ -495,7 +503,9 @@ select.fc-input{font-size:17px;padding:9px 8px;}
         <div id="motivation-text" style="font-family:'Courier Prime',monospace;font-size:12px;color:#f0dca8;line-height:1.6;"></div>
       </div>
       <div class="card">
-        <div class="section-title">Today's Log</div>
+        <div class="section-title">Food Log</div>
+        <div class="day-nav"><button id="day-prev" onclick="moveDay(-1)" aria-label="Day before">&#9664;</button><div id="day-name">Today</div><button id="day-next" onclick="moveDay(1)" aria-label="Day after">&#9654;</button></div>
+        <div id="day-total"></div>
         <div id="home-log"><p class="log-empty">Nothing logged yet. Start eating.</p></div>
       </div>
     </div>
@@ -523,6 +533,10 @@ select.fc-input{font-size:17px;padding:9px 8px;}
         <div class="fc-macros"><div><b id="fc-p">0</b>Protein</div><div><b id="fc-c">0</b>Carbs</div><div><b id="fc-f">0</b>Fat</div></div>
         <label class="fc-label" for="fc-cat">Meal</label>
         <select id="fc-cat" class="fc-input"><option>breakfast</option><option>lunch</option><option>dinner</option><option>snacks</option><option>drinks</option></select>
+        <div class="fc-row">
+          <div><label class="fc-label" for="fc-day">Day</label><select id="fc-day" class="fc-input"><option value="0">Today</option><option value="1">Yesterday</option></select></div>
+          <div><label class="fc-label" for="fc-time">Time you ate</label><input type="time" id="fc-time" class="fc-input"></div>
+        </div>
         <button class="food-go" id="fc-log" onclick="logFoodCard()">Log it</button>
         <button class="food-alt" id="fc-fix" onclick="fixFromLabel()">Doesn't match the package? Fix it</button>
         <div class="fc-row"><button class="food-alt" onclick="saveFoodCard()">Save</button><button class="food-alt" onclick="closeFoodCard()">Cancel</button></div>
@@ -750,11 +764,86 @@ function recalcFood(){
   }
   S.calories=Math.round(k);S.protein=r1(p);S.carbs=r1(c);S.fat=r1(f);
 }
-function pushFood(o){
+/* ── FOOD HISTORY ──
+   Every day's foods with times, kept under their own key on this phone. Not part of S, so it is
+   never synced to the cloud. The day in progress is re-copied from S.log on every save. */
+var DAYS_KEY='dittyFoodDays',LOG_BACK=0;
+function dayKey(d){return d.getFullYear()+'-'+('0'+(d.getMonth()+1)).slice(-2)+'-'+('0'+d.getDate()).slice(-2);}
+function dayFromKey(k){// null unless it is a real date
+  var m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(k||'');if(!m)return null;
+  var d=new Date(+m[1],m[2]-1,+m[3]);return dayKey(d)===k?d:null;
+}
+function daysAgo(n){var d=new Date();d.setHours(12,0,0,0);d.setDate(d.getDate()-n);return d;}
+function foodsOf(log){
+  var out=[];
+  for(var i=0;i<(log||[]).length;i++){var l=log[i];if(l&&l.type==='food')out.push({name:l.name,calories:l.calories,protein:l.protein,carbs:l.carbs,fat:l.fat,category:l.category,time:l.time||'',amt:l.amt||''});}
+  return out;
+}
+function keepDay(emptyOk){// an empty list only replaces a saved day when he deleted the food himself
+  var d=S.lastReset?new Date(S.lastReset):new Date();if(isNaN(d.getTime()))return;
+  var foods=foodsOf(S.log);if(!foods.length&&!emptyOk)return;
+  var days=lsGet(DAYS_KEY,{});
+  if(foods.length)days[dayKey(d)]=foods;else delete days[dayKey(d)];
+  lsSet(DAYS_KEY,days);
+}
+function recoverDays(){// first run: pull past days out of the backups already on the phone
+  try{
+    if(localStorage.getItem(DAYS_KEY))return;
+    var days={};
+    for(var i=0;i<localStorage.length;i++){
+      var k=localStorage.key(i);if(!k||!/^ditty(Backup|Emergency)_/.test(k))continue;
+      try{
+        var b=JSON.parse(localStorage.getItem(k)),d=new Date(b.lastReset||''),f=foodsOf(b.log);
+        if(isNaN(d.getTime())||!f.length)continue;
+        if(!days[dayKey(d)]||f.length>days[dayKey(d)].length)days[dayKey(d)]=f;
+      }catch(e1){}
+    }
+    lsSet(DAYS_KEY,days);
+  }catch(e){console.log('[DAYS] Recover failed:',e);}
+}
+function calDay(d){
+  if(!S.calHistory)S.calHistory={};
+  var ds=d.toDateString();
+  if(!S.calHistory[ds])S.calHistory[ds]={cal:0,burned:0,hasFood:false,hasEx:false,hasWeight:weighedOn(ds)};
+  return S.calHistory[ds];
+}
+function addToPastDay(key,o){
+  var days=lsGet(DAYS_KEY,{}),f=foodRow(o),c=calDay(dayFromKey(key));
+  if(!days[key])days[key]=[];
+  days[key].push(foodsOf([f])[0]);lsSet(DAYS_KEY,days);
+  c.cal=(c.cal||0)+f.calories;c.hasFood=true;
+}
+function deletePastFood(key,i){
+  var days=lsGet(DAYS_KEY,{}),f=days[key]&&days[key][i];
+  if(!f||!confirm('Delete "'+f.name+'"?'))return;
+  days[key].splice(i,1);
+  var c=calDay(dayFromKey(key));c.cal=Math.max(0,(c.cal||0)-f.calories);
+  if(!days[key].length){delete days[key];c.hasFood=false;}
+  lsSet(DAYS_KEY,days);save();render();
+}
+function clockMins(t){// "7:05 PM" -> minutes after midnight, -1 if unreadable
+  var m=/^(\d{1,2}):(\d{2})\s*([AP]M)?/i.exec(t||'');if(!m)return -1;
+  var h=+m[1];if(m[3])h=h%12+(/p/i.test(m[3])?12:0);
+  return h*60+(+m[2]);
+}
+function inputTime(t){var m=clockMins(t);return m<0?'':('0'+Math.floor(m/60)).slice(-2)+':'+('0'+m%60).slice(-2);}
+function showTime(v){// "19:05" from a time box -> "7:05 PM"
+  var m=clockMins(v);if(m<0)return '';
+  var h=Math.floor(m/60);return (h%12||12)+':'+('0'+m%60).slice(-2)+(h<12?' AM':' PM');
+}
+function nowInput(){var d=new Date();return ('0'+d.getHours()).slice(-2)+':'+('0'+d.getMinutes()).slice(-2);}
+function moveDay(n){LOG_BACK=Math.max(0,LOG_BACK-n);renderLog();}
+function byTime(list){// indexes, latest first
+  var ix=[];for(var i=0;i<list.length;i++)ix.push(i);
+  return ix.sort(function(a,b){return clockMins(list[b].time)-clockMins(list[a].time)||b-a;});
+}
+
+function foodRow(o){
   var t=new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'});
   if(/^\d{1,2}:\d{2} [AP]M$/.test(o.time||''))t=o.time;// a log link can say when he ate
-  S.log.push({type:'food',name:cleanName(o.name),calories:Math.round(num(o.calories)||0),protein:r1(num(o.protein)||0),carbs:r1(num(o.carbs)||0),fat:r1(num(o.fat)||0),category:o.category||'snacks',time:t,amt:o.amt||''});
+  return {type:'food',name:cleanName(o.name),calories:Math.round(num(o.calories)||0),protein:r1(num(o.protein)||0),carbs:r1(num(o.carbs)||0),fat:r1(num(o.fat)||0),category:o.category||'snacks',time:t,amt:o.amt||''};
 }
+function pushFood(o){S.log.push(foodRow(o));}
 
 /* Calories should roughly equal 4 x protein + 4 x carbs + 9 x fat */
 function macroMismatch(k,p,c,f){
@@ -962,6 +1051,8 @@ function openFoodCard(food){
   sel.value=String(food.def||0);
   document.getElementById('fc-amt').value=food.amt||(food.needAmt||/^(oz \(weight\)|grams|ml|fl oz)$/.test(food.units[food.def||0].l)?'':'1');
   document.getElementById('fc-cat').value=mealNow();
+  document.getElementById('fc-day').value='0';
+  var ft=document.getElementById('fc-time');ft.value=nowInput();ft.setAttribute('data-was',ft.value);
   document.getElementById('fc-fix').style.display=food.code?'block':'none';
   document.getElementById('food-card').style.display='block';
   updateFoodCard();
@@ -983,17 +1074,22 @@ function updateFoodCard(){
   document.getElementById('fc-log').disabled=!m;
 }
 function closeFoodCard(){FC=null;document.getElementById('food-card').style.display='none';}
-function amtText(m){return m.a+' '+m.u.l.replace(' (weight)','').replace(/^grams$/,'g');}
+function amtText(m){return (/^1 /.test(m.u.l)?(m.a===1?'':m.a+' x '):m.a+' ')+m.u.l.replace(' (weight)','').replace(/^grams$/,'g');}
 function logFoodCard(){
   var m=cardMath();if(!m)return;
   if(m.k>2500&&!confirm(m.k.toLocaleString()+' calories for one food. Is that right?'))return;
-  pushFood({name:FC.name,calories:m.k,protein:m.p,carbs:m.c,fat:m.f,category:document.getElementById('fc-cat').value,amt:amtText(m)});
+  var ft=document.getElementById('fc-time'),past=document.getElementById('fc-day').value==='1',tv=ft.value;
+  if(!tv||(!past&&tv===ft.getAttribute('data-was')))tv=nowInput();// untouched: use the moment he taps Log it
+  if(!past&&clockMins(tv)>clockMins(nowInput())){alert('That time has not happened yet today. Fix the time, or change Day to Yesterday.');return;}
+  var row={name:FC.name,calories:m.k,protein:m.p,carbs:m.c,fat:m.f,category:document.getElementById('fc-cat').value,amt:amtText(m),time:showTime(tv)};
+  if(past)addToPastDay(dayKey(daysAgo(1)),row);else pushFood(row);
   recalcFood();
   var rec=lsGet(RECENT_KEY,[]),keep={name:FC.name,sub:FC.sub,src:FC.src,lvl:FC.lvl,units:FC.units,def:parseInt(document.getElementById('fc-unit').value,10),amt:document.getElementById('fc-amt').value,code:FC.code||''},out=[keep];
   for(var i=0;i<rec.length&&out.length<20;i++)if(rec[i].name!==keep.name)out.push(rec[i]);
   lsSet(RECENT_KEY,out);
   var left=CAL_GOAL;save();render();left-=S.calories;
-  showBanner('Logged '+m.k+' cal. '+(left>=0?left.toLocaleString()+' left today.':Math.abs(left).toLocaleString()+' over today.'),left<0);
+  if(past)showBanner('Logged '+m.k+' cal to yesterday at '+row.time+'.',false);
+  else showBanner('Logged '+m.k+' cal. '+(left>=0?left.toLocaleString()+' left today.':Math.abs(left).toLocaleString()+' over today.'),left<0);
   closeFoodCard();document.getElementById('food-q').value='';runFoodSearch();
   document.getElementById('barcode-manual-input').value='';
 }
@@ -1231,6 +1327,8 @@ function init(){
       barcodeDetector=new BarcodeDetector({formats:['ean_13','ean_8','upc_a','upc_e']});
     }
   }catch(e){barcodeDetector=null;}
+  recoverDays();
+  try{if(navigator.storage&&navigator.storage.persist)navigator.storage.persist();}catch(e){}// ask Chrome not to clear the history
   checkReset();
   checkSetup();
   processURL();// URL params written before any async sync starts
@@ -1272,6 +1370,7 @@ function save(){
       localStorage.setItem('ditty_v3',JSON.stringify(S));
     }catch(e2){console.log('[SAVE] localStorage still full after pruning:',e2);}
   }
+  keepDay(false);
   pushSync();
 }
 
@@ -1300,6 +1399,7 @@ function checkReset(){
     localStorage.setItem(bkKey,JSON.stringify(S));
     console.log('[RESET] BACKUP CREATED: '+bkKey);
   }catch(e){console.log('[RESET] Backup failed:',e);}
+  keepDay(false);
   // Reset ONLY daily counters — never touch history/settings/sync
   S.calories=0;S.protein=0;S.carbs=0;S.fat=0;S.burned=0;S.water=0;S.steps=0;S.log=[];
   S.lastReset=today;
@@ -1438,7 +1538,9 @@ function processURL(){
     }
     if(d.action==='food'&&d.items){
       for(var q=0;q<d.items.length;q++)if(num(d.items[q].calories)===null){alert('That link has no calories for '+cleanName(d.items[q].name)+'. Nothing was logged.');return;}
-      d.items.forEach(function(i){i.category=d.category||'snacks';i.time=d.time;pushFood(i);});recalcFood();
+      var when=d.date?dayFromKey(d.date):new Date(),old=d.date&&d.date!==dayKey(new Date());
+      if(!when||(old&&when>new Date())){alert('That link has a bad date. Nothing was logged.');return;}
+      d.items.forEach(function(i){i.category=d.category||'snacks';i.time=d.time;if(old)addToPastDay(d.date,i);else pushFood(i);});recalcFood();
     }else if(d.action==='water'){S.water=Math.round((S.water||0)*10+(d.oz||0)*10)/10;S.log.push({type:'water',name:'Water +'+d.oz+'oz',calories:0,category:'water',time:t});}
     else if(d.action==='exercise'){S.burned+=(d.burned||0);S.log.push({type:'exercise',name:d.name,calories:-(d.burned||0),category:'exercise',time:t});}
     else if(d.action==='steps'){var stepCal2=Math.round((d.steps||0)*0.04);S.steps=(S.steps||0)+(d.steps||0);S.burned+=stepCal2;S.log.push({type:'exercise',name:(d.steps||0).toLocaleString()+' Steps',calories:-stepCal2,category:'exercise',time:t});}
@@ -1447,7 +1549,7 @@ function processURL(){
     window.history.replaceState({},'',window.location.pathname);
     render();
     var msg='';
-    if(d.action==='food'&&d.items)msg='Logged: '+d.items.map(function(i){return i.name+' ('+i.calories+' cal)';}).join(', ');
+    if(d.action==='food'&&d.items)msg='Logged'+(old?' to '+when.toDateString():'')+': '+d.items.map(function(i){return i.name+' ('+i.calories+' cal)';}).join(', ');
     else if(d.action==='water')msg='Logged: Water +'+d.oz+'oz';
     else if(d.action==='exercise')msg='Logged: '+d.name+' ('+d.burned+' cal burned)';
     else if(d.action==='weight')msg='Logged: Weight '+d.lbs+' lbs';
@@ -1494,10 +1596,25 @@ function render(){
 }
 
 function renderLog(){
-  var el=document.getElementById('home-log');
+  var el=document.getElementById('home-log'),d=daysAgo(LOG_BACK),key=dayKey(d),i;
+  document.getElementById('day-name').textContent=LOG_BACK===0?'Today':(LOG_BACK===1?'Yesterday, ':d.toLocaleDateString('en-US',{weekday:'short'})+', ')+d.toLocaleDateString('en-US',{month:'short',day:'numeric'});
+  document.getElementById('day-next').disabled=LOG_BACK===0;
+  var foods=LOG_BACK===0?foodsOf(S.log):(lsGet(DAYS_KEY,{})[key]||[]),k=0,p=0;
+  for(i=0;i<foods.length;i++){k+=foods[i].calories||0;p+=foods[i].protein||0;}
+  document.getElementById('day-total').textContent=foods.length?k.toLocaleString()+' cal, '+Math.round(p)+'g protein':'';
+  if(LOG_BACK>0){
+    var ch=(S.calHistory||{})[d.toDateString()],out='',ord=byTime(foods);
+    for(i=0;i<ord.length;i++){
+      var f=foods[ord[i]];
+      out+='<div class="log-item"><div style="flex:1;"><div class="log-name">'+cleanName(f.name)+'</div><div class="log-cat">'+(f.amt?cleanName(f.amt)+' &middot; ':'')+cleanName(f.category)+' &middot; '+cleanName(f.time)+'</div></div><div class="log-cal">'+(f.calories||0)+'</div><button onclick="deletePastFood(\''+key+'\','+ord[i]+')" aria-label="Delete" style="background:none;border:none;color:#b81c1c;font-size:18px;cursor:pointer;padding:6px 0 6px 12px;">&#10005;</button></div>';
+    }
+    el.innerHTML=out||'<p class="log-empty">'+(ch&&ch.cal?'Only the total was kept for this day: '+Math.round(ch.cal).toLocaleString()+' cal.':'No food saved for this day.')+'</p>';
+    return;
+  }
   if(!S.log||S.log.length===0){el.innerHTML='<p class="log-empty">Nothing logged yet. Start eating.</p>';return;}
-  var html='';
-  for(var realIdx=S.log.length-1;realIdx>=0;realIdx--){
+  var html='',order=byTime(S.log);
+  for(i=0;i<order.length;i++){
+    var realIdx=order[i];
     var item=S.log[realIdx];
     if(item.type==='exercise')continue;
     html+='<div class="log-item">';
@@ -1523,6 +1640,7 @@ function openEditModal(idx){
   document.getElementById('edit-carbs').value=item.carbs||0;
   document.getElementById('edit-fat').value=item.fat||0;
   document.getElementById('edit-category').value=item.category||'snacks';
+  document.getElementById('edit-time').value=inputTime(item.time);
   document.getElementById('edit-modal').classList.add('open');
 }
 
@@ -1542,6 +1660,7 @@ function saveLogEdit(){
   var newCat=document.getElementById('edit-category').value;
   item.name=cleanName(newName);
   item.category=newCat;
+  var newT=showTime(document.getElementById('edit-time').value);if(newT)item.time=newT;
   item.protein=newP;
   item.carbs=newC;
   item.fat=newF;
@@ -1577,6 +1696,7 @@ function deleteLogItem(idx){
   if(item.type==='exercise')S.burned=Math.max(0,S.burned-Math.abs(item.calories||0));
   S.log.splice(idx,1);
   recalcFood();
+  keepDay(true);
   save();render();
 }
 
@@ -1759,6 +1879,7 @@ function confirmReset(){
   if(!confirm('Clear today only? Weight and workout history stay.'))return;
   S.calories=0;S.protein=0;S.carbs=0;S.fat=0;S.burned=0;S.water=0;S.steps=0;S.log=[];
   S.lastReset=new Date().toDateString();
+  keepDay(true);
   if(S.pills){for(var ri=0;ri<S.pills.length;ri++){S.pills[ri].taken=false;}}
   try{localStorage.setItem('ditty_v3',JSON.stringify(S));}catch(e){}
   render();closeSettings();
@@ -2394,7 +2515,7 @@ function exportSyncBackup(){
   try{
     var exportNow=new Date();
     var exportDate=exportNow.getFullYear()+'-'+String(exportNow.getMonth()+1).padStart(2,'0')+'-'+String(exportNow.getDate()).padStart(2,'0');
-    var backup={appData:S,binId:S.jsonbinBinId,lastModified:S.lastModified,exportedAt:exportNow.toLocaleString(),version:'ditty_v3'};
+    var backup={appData:S,foodDays:lsGet(DAYS_KEY,{}),binId:S.jsonbinBinId,lastModified:S.lastModified,exportedAt:exportNow.toLocaleString(),version:'ditty_v3'};
     var blob=new Blob([JSON.stringify(backup,null,2)],{type:'application/json'});
     var url=URL.createObjectURL(blob);
     var a=document.createElement('a');
@@ -2469,6 +2590,11 @@ function importSyncBackup(input){
         alert('Import warning: localStorage write failed. Data may not persist after reload.');
       }
 
+      if(backup.foodDays&&typeof backup.foodDays==='object'){// fill in days this phone does not have
+        var fd=lsGet(DAYS_KEY,{});
+        for(var fk in backup.foodDays)if(dayFromKey(fk)&&!fd[fk])fd[fk]=backup.foodDays[fk];
+        lsSet(DAYS_KEY,fd);
+      }
       // Verify counts after write
       var verify=JSON.parse(localStorage.getItem('ditty_v3')||'{}');
       console.log('[IMPORT] VERIFY logs='+((verify.log&&verify.log.length)||0)+' weights='+((verify.weightHistory&&verify.weightHistory.length)||0)+' pills='+((verify.pills&&verify.pills.length)||0));
