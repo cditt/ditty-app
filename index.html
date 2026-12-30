@@ -794,6 +794,7 @@ function searchFoods(text,limit){
   var q=foodWords(text),res=[],i,j;
   if(!q.length||!FOODS)return res;
   for(i=0;i<FOODS.length;i++){
+    if(FOODS[i].d[0].indexOf('CHICK-FIL-A')===0)continue;// 2018 numbers, replaced by the current menu
     var x=FOODS[i],score=0,ok=true,niceAll=!!x.nice,nameHits=0;
     for(j=0;j<q.length;j++){
       var w=q[j],s2=FOOD_SYN[w];
@@ -835,7 +836,7 @@ function queueFoodSearch(){if(foodTimer)clearTimeout(foodTimer);foodTimer=setTim
 function hitRow(food,small){
   HITS.push(food);
   var u=food.units[food.def||0];
-  return '<button class="food-hit" onclick="openHit('+(HITS.length-1)+')"><b>'+cleanName(food.name)+'</b><span><em>'+Math.round(u.k)+' cal</em> per '+cleanName(u.l)+(small?' &middot; '+cleanName(small):'')+'</span></button>';
+  return '<button class="food-hit" onclick="openHit('+(HITS.length-1)+')"><b>'+cleanName(food.name)+'</b><span><em>'+Math.round(u.k)+' cal</em>'+(food.pick?' &middot; ':' per ')+cleanName(u.l)+(small?' &middot; '+cleanName(small):'')+'</span></button>';
 }
 function openHit(i){if(HITS[i])openFoodCard(HITS[i]);}
 function runFoodSearch(){
@@ -861,11 +862,59 @@ function runFoodSearch(){
   for(var k in lab){if(Object.prototype.hasOwnProperty.call(lab,k)&&matches(lab[k].name)&&!seen[lab[k].name]){seen[lab[k].name]=1;mine.push(lab[k]);}}
   for(i=0;i<sf.length;i++)if(matches(sf[i].name)&&!seen[sf[i].name]){seen[sf[i].name]=1;mine.push(savedFood(sf[i]));}
   if(mine.length){html+='<div class="food-head">Yours</div>';for(i=0;i<mine.length&&i<6;i++)html+=hitRow(mine[i]);}
+  var ch=searchChains(q),chMax=ch.named?200:4,chHtml='';
+  for(i=0;i<ch.foods.length&&i<chMax;i++)chHtml+=hitRow(ch.foods[i]);
+  if(chHtml)chHtml='<div class="food-head">'+CHAINS[0].n+' menu</div>'+chHtml;
+  var chFirst=ch.named||q.length>1;
+  if(chFirst)html+=chHtml;
   var res=searchFoods(text,25);
   if(res.length){html+='<div class="food-head">USDA</div>';for(i=0;i<res.length;i++)html+=hitRow(usdaFood(res[i]),res[i][7]?'':/\b(raw|uncooked)\b/i.test(res[i][0])?'RAW':/\bcooked\b/i.test(res[i][0])?'COOKED':'');}
-  else html+='<div class="food-msg">No basic food matches "'+cleanName(text)+'". Use fewer words, or search packaged brands.</div>';
+  else if(!chHtml)html+='<div class="food-msg">No basic food matches "'+cleanName(text)+'". Use fewer words, or search packaged brands.</div>';
+  if(!chFirst)html+=chHtml;
   html+='<button class="food-alt" onclick="searchBrands()">Search packaged brands</button><div id="brand-results"></div>';
   el.innerHTML=html;
+}
+
+/* ── Restaurant menus: numbers posted by the chain, stored per item exactly as published ──
+   Item: [name, search words, kind (0 food, 1 drink, 2 not from the chain's page), default choice, [[choice, grams, cal, protein, carbs, fat]]] */
+var CHAINS=[{n:'Chick-fil-A',w:'chick fil a chickfila chickfil cfa',d:'Dec 2026',i:[["Deluxe Sandwich","chicken Deluxe Sandwich",0,0,[["American cheese",247,490,32,43,21],["Colby Jack",254,510,34,43,23],["Pepper Jack",254,510,34,43,23],["no cheese",233,430,29,42,16]]],["Spicy Deluxe Sandwich","chicken",0,0,[["Pepper Jack",259,540,34,46,24],["American cheese",252,510,31,47,22],["Colby Jack",259,540,33,46,24],["no cheese",238,460,28,46,18]]],["Grilled Chicken Club Sandwich","Grilled Chicken Club Sandwich",0,0,[["Colby Jack",237,520,37,45,22],["American cheese",230,490,34,45,19],["Pepper Jack",237,520,37,45,22],["no cheese",216,440,31,45,15]]],["Nuggets","chicken Nuggets",0,1,[["5 count",71,160,17,7,7],["8 count",113,250,27,11,11],["12 count",170,380,40,16,17],["30 count",425,950,100,41,43]]],["Grilled Nuggets","chicken",0,1,[["5 count",59,80,16,1,2],["8 count",95,130,25,1,3],["12 count",142,200,38,2,4.5],["30 count",369,510,98,4,11]]],["Chick-n-Strips","chicken tender Chick-n-Strips",0,1,[["2 count",91,200,19,11,9],["3 count",136,310,29,16,14],["4 count",181,410,39,22,19],["10 count",452,1020,96,54,46]]],["Chicken Sandwich","original regular Chicken Sandwich",0,0,[["serving",183,420,29,41,16]]],["Spicy Chicken Sandwich","",0,0,[["serving",188,450,28,44,18]]],["Cool Wrap","Cool Wrap",0,0,[["serving",231,660,43,32,45]]],["Grilled Chicken Sandwich","",0,0,[["serving",206,390,28,45,11]]],["Waffle Fries","french Waffle Potato Fries",0,1,[["small",96,320,4,35,19],["medium",125,420,5,45,24],["large",179,600,7,65,35]]],["Fruit Cup","",0,1,[["small",107,60,1,14,0],["medium",125,70,1,16,0],["large",215,120,1,28,0]]],["Mac & Cheese","macaroni and",0,1,[["small",136,270,12,17,17],["medium",227,450,20,28,29]]],["Chicken Noodle Soup","",0,0,[["cup",252,190,11,27,4.5],["bowl",476,320,20,42,8]]],["Chicken Tortilla Soup","",0,0,[["serving",265,350,25,39,11]]],["Kale Crunch Side","salad",0,0,[["serving",112,170,4,13,12]]],["Berry Parfait","yogurt",0,0,[["with granola",206,270,13,35,9],["with cookie crumbs",195,240,12,31,8]]],["Side Salad","",0,0,[["serving",166,470,6,14,42]]],["Original Flavor Waffle Potato Chips","",0,0,[["serving",43,220,3,25,13]]],["Chick-fil-A Sauce Flavored Waffle Potato Chips","",0,0,[["serving",43,210,3,26,12]]],["Buddy Fruits Apple Sauce","",0,0,[["serving",90,45,0,12,0]]],["Bacon","",0,0,[["serving",10,50,3,0,3.5]]],["Lettuce","",0,0,[["serving",20,5,0,1,0]]],["Tomato","",0,0,[["serving",30,5,0,1,0]]],["American Cheese","slice",0,0,[["serving",14,50,3,1,4.5]]],["Cheese Sauce","cup regional",2,0,[["container",0,160,7,3,14]]],["Colby Jack Cheese","",0,0,[["serving",21,80,5,0,7]]],["Pepper Jack Cheese","",0,0,[["serving",21,80,4,0,6]]],["Spicy Chick-fil-A Sauce","",0,0,[["serving",28,130,0,6,12]]],["Barbeque Sauce","bbq barbecue",0,0,[["serving",28,45,0,11,0]]],["Chick-fil-A Sauce","",0,0,[["serving",28,140,0,6,13]]],["Garden Herb Ranch Sauce","",0,0,[["serving",21,100,0,1,11]]],["Honey Mustard Sauce","",0,0,[["serving",28,50,0,11,0]]],["Polynesian Sauce","",0,0,[["serving",28,110,0,14,6]]],["Sweet & Spicy Sriracha Sauce","",0,0,[["serving",28,45,0,11,0]]],["Zesty Buffalo Sauce","",0,0,[["serving",21,25,0,1,2.5]]],["Honey Roasted BBQ Sauce","barbecue",0,0,[["serving",12,60,0,3,5]]],["Classic Syrup","",0,0,[["serving",23,60,0,16,0]]],["Pineapple Dragonfruit Lemonade","",1,0,[["serving",691,290,0,72,0]]],["Sweet Tea","sweet Freshly-Brewed Sweetened Iced Tea",1,1,[["small",451,90,0,22,0],["medium",604,120,0,31,0],["large",893,170,0,44,0]]],["Unsweet Tea","unsweet Freshly-Brewed Unsweetened Iced Tea",1,1,[["small",451,0,0,0,0],["medium",604,0,0,0,0],["large",893,0,0,0,0]]],["Lemonade","Lemonade",1,1,[["small",465,190,0,49,0],["medium",612,260,0,66,0],["large",916,380,1,98,0]]],["Diet Lemonade","Diet Lemonade",1,1,[["small",465,40,0,12,0],["medium",612,60,0,15,0],["large",916,80,0,23,0]]],["Sunjoy (1/2 Sweet Tea, 1/2 Lemonade)","arnold palmer",1,1,[["small",479,180,0,45,0],["medium",641,240,0,60,0],["large",944,350,0,91,0]]],["Sunjoy (1/2 Sweet Tea, 1/2 Diet Lemonade)","arnold palmer",1,1,[["small",479,80,0,20,0],["medium",641,110,0,29,0],["large",944,150,0,40,0]]],["Sunjoy (1/2 Unsweet Tea, 1/2 Lemonade)","arnold palmer",1,1,[["small",479,130,0,33,0],["medium",641,160,0,41,0],["large",944,260,0,66,0]]],["Sunjoy (1/2 Unsweet Tea, 1/2 Diet Lemonade)","arnold palmer",1,1,[["small",479,30,0,8,0],["medium",641,35,0,10,0],["large",944,60,0,15,0]]],["Coca-Cola","coke soda pop",1,1,[["small",451,130,0,35,0],["medium",584,170,0,46,0],["large",859,250,0,68,0]]],["Dr Pepper","soda pop",1,1,[["small",451,130,0,34,0],["medium",584,170,0,44,0],["large",859,250,0,64,0]]],["Iced Coffee","",1,0,[["sweetened",661,200,7,34,4],["no sweetener",624,110,7,11,4]]],["Pineapple Dragonfruit Sunjoy (Sweet Tea, Lemonade)","",1,0,[["serving",662,240,0,59,0]]],["Pineapple Dragonfruit Sunjoy (Sweet Tea, Diet Lemonade)","",1,0,[["serving",662,140,0,34,0]]],["Pineapple Dragonfruit Sunjoy (Unsweet Tea, Lemonade)","",1,0,[["serving",662,160,0,39,0]]],["Pineapple Dragonfruit Sunjoy (Unsweet Tea, Diet Lemonade)","",1,0,[["serving",662,60,0,14,0]]],["Pineapple Dragonfruit Sweet Tea","",1,0,[["serving",662,150,0,37,0]]],["Pineapple Dragonfruit Unsweet Tea","",1,0,[["serving",662,35,0,7,0]]],["Simply Orange","",1,0,[["serving",326,160,2,34,0]]],["DASANI Bottled Water","",1,0,[["serving",479,0,0,0,0]]],["Honest Kids Apple Juice","",1,0,[["serving",170,35,0,9,0]]],["1% Milk","",1,0,[["serving",213,90,7,10,2]]],["1% Chocolate Milk","",1,0,[["serving",198,140,7,23,2]]],["Pineapple Dragonfruit & Sprite","",1,0,[["serving",662,190,0,50,0]]],["Peppermint Hot Coffee","",1,0,[["serving",369,80,0,19,0]]],["Peppermint Iced Coffee","",1,0,[["serving",695,240,8,41,4.5]]],["Chick-n-Minis","breakfast Chick-n-Minis",0,0,[["4 count",127,360,20,41,13],["10 count",318,910,49,103,34]]],["Hash Brown Scramble Burrito","breakfast",0,0,[["nuggets",304,700,34,51,40],["sausage",283,720,28,46,47],["grilled filet",301,650,35,46,36],["spicy chicken",322,740,37,53,42],["bacon",271,680,30,46,42],["no meat",251,580,22,47,34]]],["Hash Brown Scramble Bowl","breakfast",0,0,[["nuggets",233,470,29,19,30],["sausage",212,480,23,15,37],["grilled filet",230,410,30,15,26],["spicy chicken",251,500,32,21,32],["bacon",200,450,23,15,32],["no meat",180,350,17,16,24]]],["Hash Browns","breakfast",0,0,[["small",77,270,3,23,18],["large",121,420,4,35,29]]],["Chicken Biscuit","Chicken Biscuit",0,0,[["serving",153,460,19,45,23]]],["Spicy Chicken Biscuit","",0,0,[["serving",153,450,19,44,22]]],["Sausage, Egg & Cheese Muffin","",0,0,[["serving",173,490,23,29,32]]],["Bacon, Egg & Cheese Muffin","",0,0,[["serving",126,300,16,28,13]]],["Chicken, Egg & Cheese Muffin","",0,0,[["serving",187,410,27,36,18]]],["Sausage, Egg & Cheese Biscuit","",0,0,[["serving",192,620,22,38,42]]],["Bacon, Egg & Cheese Biscuit","",0,0,[["serving",145,420,15,38,23]]],["Chicken, Egg & Cheese Biscuit","",0,0,[["serving",211,550,27,48,28]]],["Egg White Grill","",0,0,[["serving",172,300,27,29,8]]],["Cobb Salad","",0,0,[["nuggets",411,830,41,31,60],["grilled filet",368,600,35,16,44],["grilled nuggets",378,630,39,16,45],["Chick-n-Strips",420,810,43,31,56],["no chicken",284,500,14,15,42]]],["Spicy Southwest Salad","",0,0,[["spicy grilled filet, cold",424,680,33,27,49],["grilled filet",423,680,35,26,48],["nuggets",448,800,39,35,56],["grilled nuggets",434,700,39,26,49],["Chick-n-Strips",475,880,43,41,60],["no chicken",339,570,14,25,47]]],["Market Salad","",0,0,[["grilled filet, cold",326,550,28,42,31],["grilled filet",325,550,28,42,31],["nuggets",354,700,34,51,40],["grilled nuggets",335,570,32,41,32],["Chick-n-Strips",377,750,36,57,43],["no chicken",241,440,7,40,29]]],["Avocado Lime Ranch Dressing","",0,0,[["serving",57,310,1,3,32]]],["Creamy Salsa Dressing","",0,0,[["serving",57,290,1,2,31]]],["Fat-Free Honey Mustard Dressing","",0,0,[["serving",57,90,0,22,0]]],["Garden Herb Ranch Dressing","",0,0,[["serving",57,280,1,2,29]]],["Light Balsamic Vinaigrette Dressing","",0,0,[["serving",57,80,0,10,4]]],["Light Italian Dressing","",0,0,[["serving",57,25,0,3,1]]],["Zesty Apple Cider Vinaigrette Dressing","",0,0,[["serving",56,230,0,16,19]]],["Pineapple Dragonfruit Frosted Lemonade","",0,0,[["serving",375,360,7,70,7]]],["Frosted Lemonade","",0,0,[["serving",383,350,7,67,7]]],["Chocolate Chunk Cookie","",0,0,[["serving",78,370,5,49,17]]],["Chocolate Fudge Brownie","",0,0,[["serving",85,370,4,47,21]]],["Dr Pepper Float","",0,0,[["serving",369,320,7,60,7]]],["Caramel Frosted Coffee","",0,0,[["serving",406,370,7,63,10]]],["Mocha Frosted Coffee","",0,0,[["serving",400,330,7,61,7]]],["Vanilla Frosted Coffee","",0,0,[["serving",400,330,7,62,7]]],["Frosted Coffee","",0,0,[["serving",374,260,7,45,7]]],["Icedream Cone","ice cream vanilla Icedream Cone",0,0,[["serving",135,180,4,32,4]]],["Icedream Cup","ice cream vanilla Icedream Cup",0,0,[["serving",122,140,4,24,3.5]]],["Vanilla Milkshake","shake",0,0,[["serving",409,580,13,82,23]]],["Strawberry Milkshake","shake",0,0,[["serving",409,560,10,92,18]]],["Chocolate Milkshake","shake",0,0,[["serving",409,600,12,93,22]]],["Cookies & Cream Milkshake","shake",0,0,[["serving",409,630,13,91,25]]],["Peppermint Chip Milkshake","",0,0,[["serving",405,650,11,105,22]]],["Peppermint Chip Frosted Coffee","",0,0,[["serving",369,410,7,78,9]]],["Cream Cold Brew","coffee Cream Cold Brews",1,0,[["plain",652,370,8,48,17],["caramel",700,520,9,75,22],["mocha",689,460,9,71,17],["vanilla",689,470,8,72,17]]],["Hot Coffee","black Hot Coffees",1,0,[["serving",340,0,0,0,0]]],["Grilled Breakfast Filet","",0,0,[["serving",50,60,13,0,1]]],["Breakfast Filet","Breakfast Filet",0,0,[["serving",71,160,15,8,8]]],["Spicy Breakfast Filet","",0,0,[["serving",71,150,15,7,7]]],["Filet","Filet",0,0,[["serving",115,250,24,12,12]]],["Grilled Filet","",0,0,[["serving",84,110,21,1,2]]],["Spicy Filet","",0,0,[["serving",120,280,23,16,13]]],["Sausage","",0,0,[["serving",57,240,11,1,22]]],["Roasted Nut Blend","",0,0,[["serving",10,70,1,2,6]]],["Blue Cheese Crumbles","",0,0,[["serving",9,30,2,0,2.5]]],["Chili Lime Pepitas","",0,0,[["serving",14,80,4,2,7]]],["Crispy Bell Peppers","",0,0,[["serving",14,80,1,6,6]]],["Harvest Nut Granola","",0,0,[["serving",14,70,1,10,2]]],["Seasoned Tortilla Strips","",0,0,[["serving",14,70,1,8,4]]],["Gluten Free Bun","",0,0,[["serving",79,180,3,37,3.5]]],["Buttery White Bun","",0,0,[["serving",60,180,5,29,6]]],["Multigrain Brioche Bun","",0,0,[["serving",71,210,7,38,4.5]]],["White Bun (Unbuttered)","",0,0,[["serving",57,150,5,29,3]]],["Saltines","",0,0,[["serving",12,50,1,9,1]]]]}];
+function chainFood(ch,it){
+  var units=[],best=null,i;
+  for(i=0;i<it[4].length;i++){
+    var v=it[4][i];
+    units.push({l:v[0],g:v[1],k:v[2],p:v[3],c:v[4],f:v[5],b:'g'});
+    if(v[1]&&(!best||v[1]>best[1]))best=v;// biggest size has the least rounding error
+  }
+  var def=it[3],sized=/^(small|medium|large|serving|\d+ count)$/.test(it[4][0][0]);
+  if(it[2]===0&&best&&sized){var z=100/best[1];units=units.concat(unitsPer100({k:best[2]*z,p:best[3]*z,c:best[4]*z,f:best[5]*z},'g'));}
+  var own=it[2]===2;
+  return {pick:!/^(small|medium|large|serving|cup|container|\d+ count)$/.test(it[4][def][0]),name:ch.n+' '+it[0].replace(ch.n+' ',''),sub:'',units:units,def:def,amt:'1',src:own?'Not on '+ch.n+"'s page. From calorie-tracking sites, so less certain.":ch.n+"'s posted numbers, "+ch.d,lvl:own?'warn':'ok'};
+}
+function searchChains(q){// {named: chain was typed, foods: [...]}
+  var out={named:false,foods:[]};
+  for(var c=0;c<CHAINS.length;c++){
+    var ch=CHAINS[c];
+    if(!ch.x){ch.x=[];for(var i=0;i<ch.i.length;i++)ch.x.push(foodWords(ch.i[i][0]+' '+ch.i[i][1]));ch.y=foodWords(ch.w);}
+    // Is the chain named? "chick fil a ..." or one of its short forms
+    var s=' '+q.join(' ')+' ',rest=null;
+    if(/ chick fil a /.test(s))rest=s.replace(' chick fil a ',' ');
+    else if(/ (chickfila|chickfil|cfa) /.test(s))rest=s.replace(/ (chickfila|chickfil|cfa) /,' ');
+    else if(/ chick fil /.test(s))rest=s.replace(' chick fil ',' ');
+    var named=rest!==null,w=named?rest.trim().split(' ').filter(function(x){return x;}):q,hits=[];
+    if(named)out.named=true;
+    for(i=0;i<ch.i.length;i++){
+      var score=0,ok=true,nm=foodWords(ch.i[i][0]);
+      for(var j=0;j<w.length;j++){
+        var a=Math.max(wordHit(w[j],ch.x[i]),FOOD_SYN[w[j]]?wordHit(FOOD_SYN[w[j]],ch.x[i]):0);
+        if(!a){ok=false;break;}
+        score+=a*5+(wordHit(w[j],nm)===2?5:0);
+      }
+      if(ok)hits.push([score-(w.length?nm.length:0),i]);
+    }
+    hits.sort(function(a,b){return b[0]-a[0]||a[1]-b[1];});
+    for(i=0;i<hits.length;i++)out.foods.push(chainFood(ch,ch.i[hits[i][1]]));
+  }
+  return out;
 }
 
 /* ── Food card ── */
