@@ -752,6 +752,7 @@ function recalcFood(){
 }
 function pushFood(o){
   var t=new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'});
+  if(/^\d{1,2}:\d{2} [AP]M$/.test(o.time||''))t=o.time;// a log link can say when he ate
   S.log.push({type:'food',name:cleanName(o.name),calories:Math.round(num(o.calories)||0),protein:r1(num(o.protein)||0),carbs:r1(num(o.carbs)||0),fat:r1(num(o.fat)||0),category:o.category||'snacks',time:t,amt:o.amt||''});
 }
 
@@ -1437,7 +1438,7 @@ function processURL(){
     }
     if(d.action==='food'&&d.items){
       for(var q=0;q<d.items.length;q++)if(num(d.items[q].calories)===null){alert('That link has no calories for '+cleanName(d.items[q].name)+'. Nothing was logged.');return;}
-      d.items.forEach(function(i){i.category=d.category||'snacks';pushFood(i);});recalcFood();
+      d.items.forEach(function(i){i.category=d.category||'snacks';i.time=d.time;pushFood(i);});recalcFood();
     }else if(d.action==='water'){S.water=Math.round((S.water||0)*10+(d.oz||0)*10)/10;S.log.push({type:'water',name:'Water +'+d.oz+'oz',calories:0,category:'water',time:t});}
     else if(d.action==='exercise'){S.burned+=(d.burned||0);S.log.push({type:'exercise',name:d.name,calories:-(d.burned||0),category:'exercise',time:t});}
     else if(d.action==='steps'){var stepCal2=Math.round((d.steps||0)*0.04);S.steps=(S.steps||0)+(d.steps||0);S.burned+=stepCal2;S.log.push({type:'exercise',name:(d.steps||0).toLocaleString()+' Steps',calories:-stepCal2,category:'exercise',time:t});}
