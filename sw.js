@@ -1,4 +1,4 @@
-var CACHE_NAME = 'ditty-v29';
+var CACHE_NAME = 'ditty-v30';
 var URLS_TO_CACHE = [
   '/ditty-app/',
   '/ditty-app/index.html',
