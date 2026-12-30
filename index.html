@@ -62,6 +62,9 @@ body{font-family:'Courier Prime',monospace;background-color:#f0dca8;background-i
 .stat-label{font-family:'Special Elite',cursive;font-size:13px;letter-spacing:1px;color:#7a6040;text-transform:uppercase;}
 .log-item{display:flex;justify-content:space-between;align-items:center;padding:6px 0;border-bottom:1px dashed #7a6040;}
 #fc-time,#edit-time{width:100%;min-height:52px;box-sizing:border-box;background:#fff8e0;color:#1a0d00;border:2px solid #2a1600;border-radius:0;font-family:'Courier Prime',monospace;font-size:18px;font-weight:bold;padding:8px;}
+.safe-row{display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px dashed #7a6040;font-family:'Courier Prime',monospace;font-size:17px;font-weight:bold;color:#1a0d00;}
+.safe-row b{text-align:right;color:#1f5a1f;}
+.safe-row b.bad{color:#b81c1c;}
 .day-nav{display:flex;align-items:center;gap:8px;margin-bottom:8px;}
 .day-nav button{width:56px;height:48px;background:#1a0d00;color:#f0dca8;border:2px solid #1a0d00;font-size:20px;cursor:pointer;flex-shrink:0;}
 .day-nav button:disabled{opacity:0.25;}
@@ -324,7 +327,7 @@ select.fc-input{font-size:17px;padding:9px 8px;}
     <div style="font-family:'Special Elite',cursive;font-size:14px;letter-spacing:2px;color:#7a6040;text-transform:uppercase;margin:4px 0 6px;">Data Backup</div>
     <button onclick="exportSyncBackup()" style="width:100%;background:#1a3a6a;color:#f0dca8;border:none;font-family:'Special Elite',cursive;font-size:14px;letter-spacing:1px;padding:9px;cursor:pointer;text-transform:uppercase;margin-bottom:6px;">&#11015; Export Sync Backup</button>
     <button onclick="document.getElementById('import-backup-file').click()" style="width:100%;background:#2a5a2a;color:#f0dca8;border:none;font-family:'Special Elite',cursive;font-size:14px;letter-spacing:1px;padding:9px;cursor:pointer;text-transform:uppercase;margin-bottom:6px;">&#11014; Import Sync Backup</button>
-    <input type="file" id="import-backup-file" accept=".json" style="display:none;" onchange="importSyncBackup(this)">
+    <input type="file" id="import-backup-file" accept=".json,.txt,application/json,text/plain" style="display:none;" onchange="importSyncBackup(this)">
     <button onclick="showLocalBackups()" style="width:100%;background:none;border:1px solid #7a6040;color:#7a6040;font-family:'Special Elite',cursive;font-size:14px;letter-spacing:1px;padding:9px;cursor:pointer;text-transform:uppercase;margin-bottom:8px;">&#128197; Restore From Local Backup</button>
     <div id="local-backups-list" style="display:none;max-height:150px;overflow-y:auto;margin-bottom:8px;"></div>
     <button class="btn-secondary" style="width:100%;margin-bottom:8px;" onclick="closeSettings()">Cancel</button>
@@ -503,10 +506,16 @@ select.fc-input{font-size:17px;padding:9px 8px;}
         <div id="motivation-text" style="font-family:'Courier Prime',monospace;font-size:12px;color:#f0dca8;line-height:1.6;"></div>
       </div>
       <div class="card">
-        <div class="section-title">Food Log</div>
+        <div class="section-title">Daily Log</div>
         <div class="day-nav"><button id="day-prev" onclick="moveDay(-1)" aria-label="Day before">&#9664;</button><div id="day-name">Today</div><button id="day-next" onclick="moveDay(1)" aria-label="Day after">&#9654;</button></div>
         <div id="day-total"></div>
         <div id="home-log"><p class="log-empty">Nothing logged yet. Start eating.</p></div>
+        <div id="home-extra"></div>
+      </div>
+      <div class="card">
+        <div class="section-title">My Data</div>
+        <div id="safety"></div>
+        <button id="safe-btn" class="food-alt" onclick="sendFullCopy()" style="margin-top:12px;">Save full backup</button>
       </div>
     </div>
 
@@ -780,11 +789,27 @@ function foodsOf(log){
   return out;
 }
 function keepDay(emptyOk){// an empty list only replaces a saved day when he deleted the food himself
+  keepVault();
   var d=S.lastReset?new Date(S.lastReset):new Date();if(isNaN(d.getTime()))return;
   var foods=foodsOf(S.log);if(!foods.length&&!emptyOk)return;
   var days=lsGet(DAYS_KEY,{});
   if(foods.length)days[dayKey(d)]=foods;else delete days[dayKey(d)];
   lsSet(DAYS_KEY,days);
+}
+function recoverWorkouts(){// first run: old workouts and water still sitting in phone backups
+  try{
+    if(localStorage.getItem(VAULT_KEY))return;
+    var v=getVault();
+    for(var i=0;i<localStorage.length;i++){
+      var k=localStorage.key(i);if(!k||!/^ditty(Backup|Emergency)_/.test(k))continue;
+      try{
+        var b=JSON.parse(localStorage.getItem(k)),d=new Date(b.lastReset||'');
+        v.workouts=mergeList(v.workouts,b.workoutHistory);
+        if(!isNaN(d.getTime())&&b.water>0){var q=v.days[dayKey(d)]||(v.days[dayKey(d)]={});q.water=Math.max(q.water||0,b.water);}
+      }catch(e1){}
+    }
+    lsSet(VAULT_KEY,v);
+  }catch(e){console.log('[VAULT] Recover failed:',e);}
 }
 function recoverDays(){// first run: pull past days out of the backups already on the phone
   try{
@@ -800,6 +825,72 @@ function recoverDays(){// first run: pull past days out of the backups already o
     }
     lsSet(DAYS_KEY,days);
   }catch(e){console.log('[DAYS] Recover failed:',e);}
+}
+/* Phone vault: water, exercise and lifting per day, plus every workout ever logged (S only holds the last 50). */
+var VAULT_KEY='dittyVault';
+function getVault(){var v=lsGet(VAULT_KEY,{});if(!v.days)v.days={};if(!v.workouts)v.workouts=[];return v;}
+function keepVault(){
+  var d=S.lastReset?new Date(S.lastReset):new Date();if(isNaN(d.getTime()))return;
+  var v=getVault(),k=dayKey(d),o=v.days[k]||{},ex=[],i;
+  for(i=0;i<(S.log||[]).length;i++)if(S.log[i].type==='exercise')ex.push({name:S.log[i].name,burned:Math.abs(S.log[i].calories||0),time:S.log[i].time||''});
+  if((S.water||0)>0||o.water!==undefined)o.water=round1(S.water||0);
+  if(ex.length||o.ex)o.ex=ex;
+  if(o.water||(o.ex&&o.ex.length)||o.sets)v.days[k]=o;
+  v.workouts=mergeList(v.workouts,S.workoutHistory);
+  lsSet(VAULT_KEY,v);
+}
+function noteSet(key){// every weight, rep and Done tap is filed under today, even if he never taps Log This Workout
+  var q=workoutSets[key];if(!q)return;
+  var v=getVault(),k=dayKey(new Date()),o=v.days[k]||(v.days[k]={});
+  if(!o.sets)o.sets={};
+  var m=/^(.+)-(\d+)-(\d+)-(\d+)$/.exec(key),name='',day=null,i;
+  if(m){
+    if(PROGRAMS[m[1]])day=PROGRAMS[m[1]].days[+m[2]];
+    for(i=0;!day&&i<(S.customPrograms||[]).length;i++)if(S.customPrograms[i].days)day=S.customPrograms[i].days[+m[2]];
+    if(day&&day.exercises&&day.exercises[+m[3]])name=day.exercises[+m[3]].name;
+  }
+  o.sets[key]={name:name||'Exercise',set:m?+m[4]+1:1,weight:q.weight||'',reps:q.reps||0,done:!!q.done};
+  lsSet(VAULT_KEY,v);
+}
+function dayExtras(key){// water, exercise and lifts for one day, as rows for the daily log
+  var o=getVault().days[key]||{},h='',i,k,ex={},order=[];
+  function row(a,b){return '<div class="log-item"><div style="flex:1;"><div class="log-name">'+a+'</div>'+(b?'<div class="log-cat">'+b+'</div>':'')+'</div></div>';}
+  if(o.water)h+=row('Water: '+o.water+' oz','');
+  for(i=0;i<(o.ex||[]).length;i++)h+=row(cleanName(o.ex[i].name),'exercise'+(o.ex[i].time?' &middot; '+cleanName(o.ex[i].time):'')+' &middot; '+o.ex[i].burned+' cal burned');
+  for(k in o.sets||{})if(o.sets[k].done){if(!ex[o.sets[k].name]){ex[o.sets[k].name]=[];order.push(o.sets[k].name);}ex[o.sets[k].name].push(o.sets[k]);}
+  for(i=0;i<order.length;i++){
+    var a=ex[order[i]].sort(function(x,y){return x.set-y.set;}),t=[];
+    for(k=0;k<a.length;k++)t.push((a[k].weight?cleanName(a[k].weight)+' lb x ':'')+a[k].reps);
+    h+=row(cleanName(order[i]),t.join(', '));
+  }
+  return h;
+}
+function ago(ms){
+  if(!ms)return 'never';
+  var m=Math.floor((Date.now()-ms)/60000);
+  return m<2?'just now':m<60?m+' min ago':m<1440?Math.floor(m/60)+' hr ago':Math.floor(m/1440)+(m<2880?' day ago':' days ago');
+}
+function renderSafety(){
+  var el=document.getElementById('safety');if(!el)return;
+  var c=lsGet(CLOUD_KEY,0),f=lsGet('dittyFullCopy',0),wait=lsGet(UNSENT_KEY,0)&&canPush(),v=getVault(),n=0,k;
+  for(k in lsGet(DAYS_KEY,{}))n++;
+  var old=!f||Date.now()-f>7*86400000;
+  el.innerHTML='<div class="safe-row"><span>On this phone</span><b>'+n+' food day'+(n===1?'':'s')+', '+v.workouts.length+' workout'+(v.workouts.length===1?'':'s')+'</b></div>'+
+    '<div class="safe-row"><span>Cloud copy</span><b class="'+(wait?'bad':'')+'">'+(wait?'waiting to send':ago(c))+'</b></div>'+
+    '<div class="safe-row"><span>Full backup</span><b class="'+(old?'bad':'')+'">'+ago(f)+'</b></div>';
+  document.getElementById('safe-btn').className=old?'food-go':'food-alt';
+}
+function fullCopy(){
+  var now=new Date();
+  return JSON.stringify({appData:S,foodDays:lsGet(DAYS_KEY,{}),vault:getVault(),binId:S.jsonbinBinId,lastModified:S.lastModified,exportedAt:now.toLocaleString(),version:'ditty_v3'},null,1);
+}
+function sendFullCopy(){// Android share sheet: Drive keeps it in his own private account
+  var name='ditty-backup-'+dayKey(new Date())+'.txt',file=null;
+  function ok(){lsSet('dittyFullCopy',Date.now());renderSafety();showBanner('Full backup made.',false);}
+  try{file=new File([fullCopy()],name,{type:'text/plain'});}catch(e){}
+  if(file&&navigator.canShare&&navigator.canShare({files:[file]})){
+    navigator.share({files:[file],title:name}).then(ok).catch(function(e){if(!e||e.name!=='AbortError')exportSyncBackup();});
+  }else exportSyncBackup();
 }
 function calDay(d){
   if(!S.calHistory)S.calHistory={};
@@ -1315,7 +1406,7 @@ function init(){
     '0-3-4-0':{weight:'90',reps:15,done:true},'0-3-4-1':{weight:'90',reps:15,done:true},'0-3-4-2':{weight:'90',reps:10,done:true},'0-3-4-3':{weight:'90',reps:10,done:true},
     '0-3-5-0':{weight:'45',reps:45,done:true},'0-3-5-1':{weight:'45',reps:45,done:true},'0-3-5-2':{weight:'45',reps:45,done:true}
   };
-  for(var k in PREFILL){if(!S.workoutSets[k])S.workoutSets[k]=PREFILL[k];}
+  if(S.setupDone)for(var k in PREFILL){if(!S.workoutSets[k])S.workoutSets[k]=PREFILL[k];}
   workoutSets=S.workoutSets;
   // Pre-seed Monster if not already saved
   var hasMonster=false;
@@ -1328,6 +1419,7 @@ function init(){
     }
   }catch(e){barcodeDetector=null;}
   recoverDays();
+  recoverWorkouts();
   try{if(navigator.storage&&navigator.storage.persist)navigator.storage.persist();}catch(e){}// ask Chrome not to clear the history
   checkReset();
   checkSetup();
@@ -1355,7 +1447,9 @@ function init(){
 }
 
 function save(){
+  editCount++;
   S.workoutSets=workoutSets;
+  tidyDay();
   saveCalHistoryEntry();
   try{
     localStorage.setItem('ditty_v3',JSON.stringify(S));
@@ -1368,7 +1462,7 @@ function save(){
       keys.sort().reverse();
       for(var j=10;j<keys.length;j++)localStorage.removeItem(keys[j]);
       localStorage.setItem('ditty_v3',JSON.stringify(S));
-    }catch(e2){console.log('[SAVE] localStorage still full after pruning:',e2);}
+    }catch(e2){console.log('[SAVE] localStorage still full after pruning:',e2);alert('This phone is out of storage for the app, so that entry may not be saved. Free up space, then log it again.');}
   }
   keepDay(false);
   pushSync();
@@ -1401,7 +1495,7 @@ function checkReset(){
   }catch(e){console.log('[RESET] Backup failed:',e);}
   keepDay(false);
   // Reset ONLY daily counters — never touch history/settings/sync
-  S.calories=0;S.protein=0;S.carbs=0;S.fat=0;S.burned=0;S.water=0;S.steps=0;S.log=[];
+  S.calories=0;S.protein=0;S.carbs=0;S.fat=0;S.burned=0;S.water=0;S.steps=0;S.log=[];S.waterLog=[];S.gone={};
   S.lastReset=today;
   if(S.pills){for(var i=0;i<S.pills.length;i++){S.pills[i].taken=false;}}
   // Save LOCALLY ONLY — never push reset state to cloud
@@ -1599,6 +1693,8 @@ function renderLog(){
   var el=document.getElementById('home-log'),d=daysAgo(LOG_BACK),key=dayKey(d),i;
   document.getElementById('day-name').textContent=LOG_BACK===0?'Today':(LOG_BACK===1?'Yesterday, ':d.toLocaleDateString('en-US',{weekday:'short'})+', ')+d.toLocaleDateString('en-US',{month:'short',day:'numeric'});
   document.getElementById('day-next').disabled=LOG_BACK===0;
+  document.getElementById('home-extra').innerHTML=dayExtras(key);
+  renderSafety();
   var foods=LOG_BACK===0?foodsOf(S.log):(lsGet(DAYS_KEY,{})[key]||[]),k=0,p=0;
   for(i=0;i<foods.length;i++){k+=foods[i].calories||0;p+=foods[i].protein||0;}
   document.getElementById('day-total').textContent=foods.length?k.toLocaleString()+' cal, '+Math.round(p)+'g protein':'';
@@ -1616,7 +1712,7 @@ function renderLog(){
   for(i=0;i<order.length;i++){
     var realIdx=order[i];
     var item=S.log[realIdx];
-    if(item.type==='exercise')continue;
+    if(item.type==='exercise'||item.type==='water')continue;
     html+='<div class="log-item">';
     html+='<button onclick="starLogItem('+realIdx+')" style="background:none;border:none;font-size:16px;cursor:pointer;padding:2px 6px 2px 0;color:#c8a000;flex-shrink:0;">&#11088;</button>';
     html+='<div style="flex:1;"><div class="log-name">'+item.name+'</div>';
@@ -1658,6 +1754,7 @@ function saveLogEdit(){
   var newF=parseFloat(document.getElementById('edit-fat').value)||0;
   var newName=document.getElementById('edit-name').value.trim()||item.name;
   var newCat=document.getElementById('edit-category').value;
+  item.ed=Date.now();
   item.name=cleanName(newName);
   item.category=newCat;
   var newT=showTime(document.getElementById('edit-time').value);if(newT)item.time=newT;
@@ -1694,6 +1791,7 @@ function deleteLogItem(idx){
   if(!item)return;
   if(!confirm('Delete "'+item.name+'"?'))return;
   if(item.type==='exercise')S.burned=Math.max(0,S.burned-Math.abs(item.calories||0));
+  markGone(item);
   S.log.splice(idx,1);
   recalcFood();
   keepDay(true);
@@ -1719,6 +1817,7 @@ function deleteLogItem(idx){
 
 function deleteSavedFood(idx){
   if(!confirm('Remove '+S.savedFoods[idx].name+'?'))return;
+  markRemoved('f:'+S.savedFoods[idx].name);
   S.savedFoods.splice(idx,1);
   save();renderSavedFoods();
 }
@@ -1728,6 +1827,7 @@ function saveFoodToFavorites(name,cal,protein,carbs,fat,cat){
   for(var i=0;i<S.savedFoods.length;i++){
     if(S.savedFoods[i].name===name){alert(name+' is already saved!');return;}
   }
+  markRemoved('f:'+name,true);
   S.savedFoods.push({name:name,calories:cal||0,protein:protein||0,carbs:carbs||0,fat:fat||0,category:cat||'snacks'});
   save();
   alert(name+' saved to favorites!');
@@ -1877,9 +1977,10 @@ function copyBinId(){
 
 function confirmReset(){
   if(!confirm('Clear today only? Weight and workout history stay.'))return;
+  tidyDay();for(var gi=0;gi<S.log.length;gi++)markGone(S.log[gi]);
   S.calories=0;S.protein=0;S.carbs=0;S.fat=0;S.burned=0;S.water=0;S.steps=0;S.log=[];
   S.lastReset=new Date().toDateString();
-  keepDay(true);
+  tidyDay();keepDay(true);lsSet(UNSENT_KEY,1);
   if(S.pills){for(var ri=0;ri<S.pills.length;ri++){S.pills[ri].taken=false;}}
   try{localStorage.setItem('ditty_v3',JSON.stringify(S));}catch(e){}
   render();closeSettings();
@@ -2224,154 +2325,194 @@ function isMeaningfullyPopulated(d){
   return score>=2;
 }
 
-function pushSync(isForce){
-  // HARD BLOCK: mirror devices can NEVER write to cloud
+/* ── NOTHING GETS LOST ──
+   Rule: cloud and phone are always COMBINED, never swapped. An entry only disappears if he deletes it.
+   Every log and water entry has an id; ids he deleted are listed in S.gone so they stay deleted. */
+var UNSENT_KEY='dittyUnsent',CLOUD_KEY='dittyCloudOk',editCount=0;
+function newId(){return Date.now().toString(36)+Math.random().toString(36).slice(2,8);}
+function sigOf(l){return 's:'+l.type+'|'+l.name+'|'+l.calories+'|'+(l.time||'');}
+function round1(n){return Math.round(n*10)/10;}
+function waterSum(){var t=0;for(var i=0;i<(S.waterLog||[]).length;i++)t+=S.waterLog[i].oz||0;return round1(t);}
+function tidyDay(){// ids on every entry; water total and water entries always agree
+  if(!S.log)S.log=[];if(!S.waterLog)S.waterLog=[];if(!S.gone)S.gone={};
+  for(var i=0;i<S.log.length;i++)if(!S.log[i].id)S.log[i].id=newId();
+  var diff=round1((S.water||0)-waterSum());
+  if(diff)S.waterLog.push({id:newId(),oz:diff,time:showTime(nowInput())});
+}
+function markGone(l){if(!S.gone)S.gone={};if(l.id)S.gone[l.id]=1;S.gone[sigOf(l)]=1;}
+function mergeList(a,b){
+  var out=[],seen={};
+  function add(list){
+    for(var n=0;n<(list||[]).length;n++){
+      var k='';
+      try{k=JSON.stringify(list[n]);}catch(e){k=String(n);}
+      if(seen[k])continue;
+      seen[k]=1;out.push(list[n]);
+    }
+  }
+  add(a);add(b);return out;
+}
+function byName(a,b){
+  var out=(a||[]).slice(),seen={},i;
+  for(i=0;i<out.length;i++)seen[out[i].name]=1;
+  for(i=0;i<(b||[]).length;i++)if(b[i]&&!seen[b[i].name]){seen[b[i].name]=1;out.push(b[i]);}
+  return out;
+}
+function byId(a,b){
+  var out=(a||[]).slice(),seen={},i;
+  for(i=0;i<out.length;i++)seen[out[i].id]=1;
+  for(i=0;i<(b||[]).length;i++)if(b[i]&&!seen[b[i].id])out.push(b[i]);
+  return out;
+}
+function markRemoved(k,back){if(!S.removed)S.removed={};if(!back)S.removed[k]=Date.now();else if(S.removed[k]>0)S.removed[k]=-Date.now();}
+function sessTime(w){var t=new Date(String((w.date||'')+' '+(w.time||'')).replace(/\s+/g,' ')).getTime();return isNaN(t)?(new Date(w.date||0).getTime()||0):t;}
+function mergeWorkouts(a,b){
+  var all=mergeList(a,b),ix=[],i;
+  for(i=0;i<all.length;i++)ix.push([sessTime(all[i]),i]);
+  ix.sort(function(x,y){return y[0]-x[0]||x[1]-y[1];});
+  var out=[];for(i=0;i<ix.length&&i<50;i++)out.push(all[ix[i][1]]);// older ones stay in the phone vault
+  return out;
+}
+var DAILY={calories:1,protein:1,carbs:1,fat:1,burned:1,water:1,steps:1,log:1,waterLog:1,gone:1,lastReset:1,lastModified:1,jsonbinBinId:1,removed:1};
+function mergeRemote(remote,fresh){// fresh: this browser had nothing of his yet. Returns true if the phone has something the cloud lacks
+  var k,i,mine=false;
+  tidyDay();
+  keepVault();
+  var had={w:S.weightHistory,h:S.workoutHistory,s:S.savedFoods,p:S.customPrograms,c:S.calHistory,t:S.workoutSets||workoutSets,r:S.personalRecords};
+  for(k in remote)if(Object.prototype.hasOwnProperty.call(remote,k)&&!DAILY[k]&&(fresh||S[k]===undefined||S[k]===null||S[k]===''))S[k]=remote[k];
+  S.weightHistory=mergeList(had.w,remote.weightHistory);
+  S.workoutHistory=mergeWorkouts(had.h,remote.workoutHistory);
+  var rem={};// favorites and custom programs he removed: + time removed, - time added back
+  for(k in S.removed||{})rem[k]=S.removed[k];
+  for(k in remote.removed||{})if(Math.abs(remote.removed[k])>Math.abs(rem[k]||0))rem[k]=remote.removed[k];
+  S.removed=rem;
+  S.savedFoods=byName(had.s,remote.savedFoods).filter(function(f){return !(rem['f:'+f.name]>0);});
+  S.customPrograms=byId(had.p,remote.customPrograms).filter(function(p){return !(rem['p:'+p.id]>0);});
+  function fill(mineObj,theirs){var o={},q;for(q in theirs||{})o[q]=theirs[q];for(q in mineObj||{})if(mineObj[q]!==null&&mineObj[q]!==undefined)o[q]=mineObj[q];return o;}
+  S.calHistory=fill(had.c,remote.calHistory);
+  S.workoutSets=fill(had.t,remote.workoutSets);workoutSets=S.workoutSets;
+  var pr=fill(had.r,remote.personalRecords);
+  for(k in remote.personalRecords||{})if((parseFloat(remote.personalRecords[k])||0)>(parseFloat(pr[k])||0))pr[k]=remote.personalRecords[k];
+  S.personalRecords=pr;
+  if(S.workoutHistory.length>(remote.workoutHistory||[]).length||S.weightHistory.length>(remote.weightHistory||[]).length)mine=true;
+  if(remote.lastReset&&remote.lastReset===S.lastReset){
+    var gone=fill(S.gone,remote.gone),at={},sig={},l;
+    for(k in S.gone)if(!(remote.gone||{})[k])mine=true;
+    S.gone=gone;
+    for(i=S.log.length-1;i>=0;i--)if(gone[S.log[i].id]){if(S.log[i].type==='exercise')S.burned=Math.max(0,(S.burned||0)-Math.abs(S.log[i].calories||0));S.log.splice(i,1);}
+    for(i=0;i<S.log.length;i++){at[S.log[i].id]=i;sig[sigOf(S.log[i])]=1;}
+    var theirs={};
+    for(i=0;i<(remote.log||[]).length;i++){
+      l=remote.log[i];if(!l)continue;
+      if(l.id)theirs[l.id]=l;
+      if(l.id?gone[l.id]:(gone[sigOf(l)]||sig[sigOf(l)]))continue;
+      if(l.id&&at[l.id]!==undefined){if((l.ed||0)>(S.log[at[l.id]].ed||0))S.log[at[l.id]]=l;continue;}
+      if(!l.id)l.id=newId();
+      S.log.push(l);
+      if(l.type==='exercise'&&!fresh)S.burned=(S.burned||0)+Math.abs(l.calories||0);
+    }
+    if(fresh)S.burned=Math.max(S.burned||0,remote.burned||0);
+    for(i=0;i<S.log.length;i++){l=S.log[i];if(!theirs[l.id]||(l.ed||0)>(theirs[l.id].ed||0))mine=true;}
+    var have={},w=remote.waterLog||[],n=S.waterLog.length;
+    for(i=0;i<n;i++)have[S.waterLog[i].id]=1;
+    for(i=0;i<w.length;i++)if(w[i]&&!have[w[i].id])S.waterLog.push(w[i]);
+    if(!w.length&&(remote.water||0)>waterSum())S.waterLog.push({id:newId(),oz:round1(remote.water-waterSum()),time:''});
+    if(S.waterLog.length>w.length)mine=true;
+    S.water=Math.max(0,waterSum());
+    S.steps=Math.max(S.steps||0,remote.steps||0);
+    recalcFood();
+    saveCalHistoryEntry();
+  }
+  keepDay(false);
+  return mine;
+}
+function writePhone(){
+  try{localStorage.setItem('ditty_v3',JSON.stringify(S));return true;}catch(e){console.log('[SAVE] failed',e);return false;}
+}
+function getCloud(){
+  return fetch(JSONBIN_BASE+'b/'+S.jsonbinBinId+'/latest').then(function(r){
+    if(!r.ok)throw new Error('cloud read '+r.status);return r.json();
+  }).then(function(data){
+    var rec=data&&data.record;
+    if(!rec||typeof rec!=='object'||Array.isArray(rec))throw new Error('no remote');
+    return rec;
+  });
+}
+function canPush(){
   var isMobile=/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
   var role=localStorage.getItem('deviceRole')||(isMobile?'primary':'mirror');
-  if(role==='mirror'||!isMobile){
-    console.warn('[SYNC] PUSH BLOCKED ON MIRROR — device='+(!isMobile?'desktop':'mobile')+' role='+role);
-    return;
-  }
+  return isMobile&&role!=='mirror';
+}
+function syncMsg(t,stay){
+  var ss=document.getElementById('sync-status');if(!ss)return;
+  ss.textContent=t;
+  if(!stay)setTimeout(function(){if(ss.textContent===t)ss.textContent='';},3000);
+}
+function syncDone(){// anything entered while a sync was running goes up next
+  syncLock=false;
+  if(canPush()&&lsGet(UNSENT_KEY,0)&&syncDone.again){syncDone.again=false;setTimeout(function(){pushSync();},300);}
+}
+
+function pushSync(isForce){
+  // HARD BLOCK: mirror devices can NEVER write to cloud
+  if(!canPush()){console.warn('[SYNC] PUSH BLOCKED ON MIRROR');return;}
+  lsSet(UNSENT_KEY,1);
   if(!S.jsonbinBinId){console.log('[SYNC] Missing bin ID — recovery');showBinRecovery();return;}
-  if(syncLock&&!isForce){console.log('[SYNC] Push blocked — lock active');return;}
-  if(!isMeaningfullyPopulated(S)){
-    console.log('[SYNC] PUSH BLOCKED — local empty/minimal, pulling instead');
-    syncLock=false;
-    pullSync();
-    return;
-  }
+  if(syncLock){syncDone.again=true;if(isForce)showBanner('Sync already running. Yours goes up next.',false);return;}
   syncLock=true;
   S.workoutSets=workoutSets;
-  var ss=document.getElementById('sync-status');
-  if(ss)ss.textContent='pushing...';
-  function mergeList(a,b){
-    var out=[], seen={};
-    function add(list){
-      for(var n=0;n<(list||[]).length;n++){
-        var k='';
-        try{k=JSON.stringify(list[n]);}catch(e){k=String(n);}
-        if(seen[k])continue;
-        seen[k]=1;out.push(list[n]);
-      }
-    }
-    add(a);add(b);return out;
-  }
-  fetch(JSONBIN_BASE+'b/'+S.jsonbinBinId+'/latest').then(function(r){return r.json();}).then(function(data){
-    var remote=data&&data.record;
-    if(!remote||typeof remote!=='object'||Array.isArray(remote)) throw new Error('no remote');
-    S.weightHistory=mergeList(S.weightHistory, remote.weightHistory);
-    S.workoutHistory=mergeList(S.workoutHistory, remote.workoutHistory);
-    var cal={};
-    var rk=remote.calHistory||{}, lk=S.calHistory||{};
-    for(var ck in rk){if(Object.prototype.hasOwnProperty.call(rk,ck))cal[ck]=rk[ck];}
-    for(var ck2 in lk){if(Object.prototype.hasOwnProperty.call(lk,ck2))cal[ck2]=lk[ck2];}
-    S.calHistory=cal;
-    if((S.weight==null||S.weight==='')&&remote.weight!=null&&remote.weight!=='')S.weight=remote.weight;
-    var sets={};
-    var rs=remote.workoutSets||{}, ls=S.workoutSets||{};
-    for(var sk in rs){if(Object.prototype.hasOwnProperty.call(rs,sk))sets[sk]=rs[sk];}
-    for(var sk2 in ls){if(Object.prototype.hasOwnProperty.call(ls,sk2)&&ls[sk2]!=null)sets[sk2]=ls[sk2];}
-    S.workoutSets=sets;workoutSets=sets;
-    if(remote.personalRecords)S.personalRecords=Object.assign({}, remote.personalRecords, S.personalRecords||{});
+  syncMsg('pushing...',true);
+  var sentAt=0;
+  getCloud().then(function(remote){
+    var fresh=!isMeaningfullyPopulated(S)&&isMeaningfullyPopulated(remote);
+    mergeRemote(remote,fresh);
     S.lastModified=Date.now();
-    try{localStorage.setItem('ditty_v3',JSON.stringify(S));}catch(e){}
-    console.log('[SYNC] Push merge weights='+((S.weightHistory&&S.weightHistory.length)||0)+' workouts='+((S.workoutHistory&&S.workoutHistory.length)||0));
+    writePhone();
+    sentAt=editCount;
     return fetch(JSONBIN_BASE+'b/'+S.jsonbinBinId,{
       method:'PUT',
       headers:{'Content-Type':'application/json'},
       body:JSON.stringify(S)
     });
-  }).then(function(){
-    syncLock=false;
-    if(ss)ss.textContent='pushed \u2713';
-    console.log('[SYNC] Push complete');
-    setTimeout(function(){if(ss)ss.textContent='';},3000);
-    if(isForce)showBanner('Data pushed. Other device syncs in 30s.',false);
-  }).catch(function(){
-    syncLock=false;
-    if(ss)ss.textContent='push failed';
-    if(isForce)showBanner('Push failed. Check internet.',true);
-    console.log('[SYNC] Push failed — cloud left unchanged');
+  }).then(function(res){
+    if(!res.ok)throw new Error('cloud refused the save ('+res.status+')');// used to be reported as "pushed"
+    lsSet(CLOUD_KEY,Date.now());
+    if(sentAt===editCount)localStorage.removeItem(UNSENT_KEY);else syncDone.again=true;
+    syncMsg('pushed \u2713');
+    try{render();}catch(e){}
+    if(isForce)showBanner('Cloud copy saved.',false);
+    syncDone();
+  }).catch(function(e){
+    syncMsg('not in cloud yet',true);
+    if(isForce)showBanner('Cloud copy failed. It is safe on this phone and will retry.',true);
+    console.log('[SYNC] Push failed — kept on phone, will retry.',e);
+    syncDone.again=false;syncDone();
+    renderSafety();
   });
 }
 
 function pullSync(){
   if(!S.jsonbinBinId){console.log('[SYNC] Pull skip — no bin');return;}
-  if(syncLock){console.log('[SYNC] Pull blocked — lock active');return;}
+  if(syncLock){console.log('[SYNC] Pull blocked — sync running');return;}
   syncLock=true;
-  var ss=document.getElementById('sync-status');
-  console.log('[SYNC] Pull start bin='+S.jsonbinBinId);
-  fetch(JSONBIN_BASE+'b/'+S.jsonbinBinId+'/latest').then(function(r){return r.json();}).then(function(data){
-    if(!data||!data.record){syncLock=false;return;}
-    var remote=data.record;
-    if(typeof remote!=='object'||Array.isArray(remote)){syncLock=false;console.log('[SYNC] Remote invalid, ignoring');return;}
-    var remoteTime=remote.lastModified||0;
-    var localTime=S.lastModified||0;
-    var localPop=isMeaningfullyPopulated(S);
-    var remotePop=isMeaningfullyPopulated(remote);
-    console.log('[SYNC] local='+localPop+' remote='+remotePop+' remoteTs='+remoteTime+' localTs='+localTime);
-    // DATE GUARD: If remote is from a different day and local is already reset for today,
-    // NEVER overwrite today's daily counters with yesterday's data.
-    // Only merge persistent data (weightHistory, workoutHistory, savedFoods, pills config).
-    var remoteDate=remote.lastReset||'';
-    var localDate=S.lastReset||'';
-    var todayDate=new Date().toDateString();
-    if(remoteDate&&remoteDate!==todayDate&&localDate===todayDate){
-      console.log('[SYNC] PULL SKIPPED DIFFERENT DAY — merging persistent data only. remote='+remoteDate+' local='+localDate);
-      if(remote.weightHistory&&remote.weightHistory.length>(S.weightHistory||[]).length)S.weightHistory=remote.weightHistory;
-      if(remote.workoutHistory&&remote.workoutHistory.length>(S.workoutHistory||[]).length)S.workoutHistory=remote.workoutHistory;
-      if(remote.savedFoods&&remote.savedFoods.length>(S.savedFoods||[]).length)S.savedFoods=remote.savedFoods;
-      if(remote.pills&&remote.pills.length>0&&(!S.pills||S.pills.length===0))S.pills=remote.pills;
-      try{localStorage.setItem('ditty_v3',JSON.stringify(S));}catch(e){}
-      syncLock=false;render();
-      if(ss){ss.textContent='synced \u2713';setTimeout(function(){ss.textContent='';},3000);}
-      return;
+  getCloud().then(function(remote){
+    var fresh=!isMeaningfullyPopulated(S)&&isMeaningfullyPopulated(remote),need=false;
+    if(fresh||(remote.lastModified||0)!==(S.lastModified||0)){// different, not "newer": combining is always safe
+      need=mergeRemote(remote,fresh)&&!fresh;
+      S.lastModified=remote.lastModified||0;
+      if(!S.pills||S.pills.length===0)S.pills=JSON.parse(JSON.stringify(DEFAULT_PILLS));
+      if(!S.milestonesHit)S.milestonesHit={};
+      writePhone();
+      render();
+      syncMsg('synced \u2713');
     }
-    // RULE 1: remote populated, local empty — always pull
-    if(remotePop&&!localPop){
-      console.log('[SYNC] PULL FORCED — remote has data, local empty');
-    }
-    // RULE 2: both populated — only pull if remote newer
-    else if(localPop&&remotePop){
-      if(remoteTime<=localTime){syncLock=false;console.log('[SYNC] Both populated, remote not newer — skip');return;}
-      console.log('[SYNC] Both populated, remote newer — pulling');
-    }
-    // RULE 3: local populated, remote empty — BLOCK pull, protect local
-    else if(localPop&&!remotePop){
-      syncLock=false;
-      console.log('[SYNC] PULL BLOCKED — remote empty, local has data — protected');
-      return;
-    }
-    // RULE 4: both empty — skip
-    else{syncLock=false;console.log('[SYNC] Both empty — skip');return;}
-    // Emergency backup before applying remote
-    try{
-      var bkKey='dittyEmergency_'+Date.now();
-      localStorage.setItem(bkKey,JSON.stringify(S));
-      var eks=[];for(var i=0;i<localStorage.length;i++){var k=localStorage.key(i);if(k&&k.indexOf('dittyEmergency_')===0)eks.push(k);}
-      eks.sort();for(var j=0;j<eks.length-5;j++)localStorage.removeItem(eks[j]);
-      console.log('[SYNC] Emergency backup: '+bkKey);
-    }catch(e){}
-    var binId=S.jsonbinBinId;
-    S=Object.assign({},S,remote);
-    S.jsonbinBinId=binId;
-    if(!S.pills||S.pills.length===0)S.pills=JSON.parse(JSON.stringify(DEFAULT_PILLS));
-    if(!S.savedFoods)S.savedFoods=[];
-    if(!S.workoutSets)S.workoutSets={};
-    if(!S.calHistory)S.calHistory={};
-    if(!S.milestonesHit)S.milestonesHit={};
-    if(!S.workoutHistory)S.workoutHistory=[];
-    if(!S.customPrograms)S.customPrograms=[];
-    workoutSets=S.workoutSets;
-    try{localStorage.setItem('ditty_v3',JSON.stringify(S));}catch(e){}
-    syncLock=false;
-    render();
-    if(ss){ss.textContent='synced \u2713';setTimeout(function(){ss.textContent='';},3000);}
-    console.log('[SYNC] Pull complete — logCount='+((S.log&&S.log.length)||0));
+    // Send what never made it up (offline, or entered elsewhere). Only ever after a good read, and always combined
+    if(canPush()&&(need||lsGet(UNSENT_KEY,0))){lsSet(UNSENT_KEY,1);syncDone.again=true;}
+    syncDone();
   }).catch(function(err){
-    syncLock=false;
-    if(ss){ss.textContent='sync err';setTimeout(function(){ss.textContent='';},3000);}
     console.log('[SYNC] Pull error:',err);
+    syncMsg('offline');
+    syncDone.again=false;syncDone();
   });
 }
 
@@ -2501,6 +2642,8 @@ function restoreFromLocalBackup(key){
     if(!raw){alert('Backup not found.');return;}
     var backup=JSON.parse(raw);
     var bid=S.jsonbinBinId;
+    keepDay(false);
+    localStorage.setItem('dittyEmergency_'+Date.now(),JSON.stringify(S));
     S=Object.assign({},backup);
     S.jsonbinBinId=bid;
     workoutSets=S.workoutSets||{};
@@ -2513,16 +2656,12 @@ function restoreFromLocalBackup(key){
 
 function exportSyncBackup(){
   try{
-    var exportNow=new Date();
-    var exportDate=exportNow.getFullYear()+'-'+String(exportNow.getMonth()+1).padStart(2,'0')+'-'+String(exportNow.getDate()).padStart(2,'0');
-    var backup={appData:S,foodDays:lsGet(DAYS_KEY,{}),binId:S.jsonbinBinId,lastModified:S.lastModified,exportedAt:exportNow.toLocaleString(),version:'ditty_v3'};
-    var blob=new Blob([JSON.stringify(backup,null,2)],{type:'application/json'});
-    var url=URL.createObjectURL(blob);
+    var url=URL.createObjectURL(new Blob([fullCopy()],{type:'application/json'}));
     var a=document.createElement('a');
-    a.href=url;a.download='ditty-backup-'+exportDate+'.json';a.click();
-    URL.revokeObjectURL(url);
-    showBanner('Backup exported. Save it somewhere safe.',false);
-    console.log('[BACKUP] Export done');
+    a.href=url;a.download='ditty-backup-'+dayKey(new Date())+'.json';a.click();
+    setTimeout(function(){URL.revokeObjectURL(url);},4000);
+    lsSet('dittyFullCopy',Date.now());renderSafety();
+    showBanner('Backup saved to Downloads.',false);
   }catch(e){alert('Export failed: '+e.message);}
 }
 
@@ -2559,6 +2698,8 @@ function importSyncBackup(input){
 
       var isMobile=/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
 
+      keepDay(false);
+      try{localStorage.setItem('dittyEmergency_'+Date.now(),JSON.stringify(S));}catch(ex){}
       // Full replace of S with backup data
       S=JSON.parse(JSON.stringify(d));// Deep copy — no reference sharing
 
@@ -2594,6 +2735,12 @@ function importSyncBackup(input){
         var fd=lsGet(DAYS_KEY,{});
         for(var fk in backup.foodDays)if(dayFromKey(fk)&&!fd[fk])fd[fk]=backup.foodDays[fk];
         lsSet(DAYS_KEY,fd);
+      }
+      if(backup.vault&&backup.vault.days){
+        var vt=getVault();
+        for(var vk in backup.vault.days)if(dayFromKey(vk)&&!vt.days[vk])vt.days[vk]=backup.vault.days[vk];
+        vt.workouts=mergeList(vt.workouts,backup.vault.workouts);
+        lsSet(VAULT_KEY,vt);
       }
       // Verify counts after write
       var verify=JSON.parse(localStorage.getItem('ditty_v3')||'{}');
@@ -3093,15 +3240,20 @@ function saveWorkoutHistory(prog,dayIdx,setsData){
   if(S.workoutHistory.length>50)S.workoutHistory=S.workoutHistory.slice(0,50);
 }
 
+function mergeWorkoutsAll(){
+  var all=mergeList(S.workoutHistory,getVault().workouts);
+  return all.sort(function(a,b){return sessTime(b)-sessTime(a);}).slice(0,300);
+}
 function renderWorkoutHistory(){
   var el=document.getElementById('workout-history-list');
   if(!el)return;
-  if(!S.workoutHistory||S.workoutHistory.length===0){
+  var all=mergeWorkoutsAll();
+  if(!all.length){
     el.innerHTML='<p class="log-empty">No sessions yet. Complete a workout and tap Log This Workout.</p>';return;
   }
   var html='';
-  for(var i=0;i<S.workoutHistory.length;i++){
-    var sess=S.workoutHistory[i];
+  for(var i=0;i<all.length;i++){
+    var sess=all[i];
     var doneSets=0,totalSets=0,hasPR=false;
     for(var e=0;e<sess.exercises.length;e++){
       totalSets+=sess.exercises[e].sets.length;
@@ -3240,6 +3392,7 @@ function renderCustomProgramsList(){
 
 function deleteCustomProgram(id){
   if(!confirm('Delete this program?'))return;
+  markRemoved('p:'+id);
   S.customPrograms=S.customPrograms.filter(function(p){return p.id!==id;});
   save();renderCustomProgramsList();
 }
@@ -3719,7 +3872,7 @@ function toggleEx(id){
 function setSetWeight(key,prog,d,val){
   if(!workoutSets[key])workoutSets[key]={reps:10,weight:'',done:false};
   workoutSets[key].weight=val;
-  S.workoutSets=workoutSets;
+  S.workoutSets=workoutSets;editCount++;noteSet(key);
   S.lastModified=Date.now();
   try{localStorage.setItem('ditty_v3',JSON.stringify(S));}catch(e){}
   if(window._weightPushTimer)clearTimeout(window._weightPushTimer);
@@ -3729,7 +3882,7 @@ function setSetWeight(key,prog,d,val){
 function adjReps(key,delta,prog,d){
   if(!workoutSets[key])workoutSets[key]={reps:10,weight:'',done:false};
   var cur=workoutSets[key].reps||10;
-  workoutSets[key].reps=Math.max(0,cur+delta);
+  workoutSets[key].reps=Math.max(0,cur+delta);editCount++;noteSet(key);
   S.workoutSets=workoutSets;
   S.lastModified=Date.now();
   try{localStorage.setItem('ditty_v3',JSON.stringify(S));}catch(e){}
@@ -3759,7 +3912,7 @@ function toggleSetDone(key,prog,d){
   if(inp)workoutSets[key].weight=inp.value;
   var wasDone=workoutSets[key].done;
   workoutSets[key].done=!workoutSets[key].done;
-  S.workoutSets=workoutSets;
+  S.workoutSets=workoutSets;noteSet(key);
   save();
   // Start rest timer when marking a set DONE (not undone)
   if(!wasDone&&workoutSets[key].done){
