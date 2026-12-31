@@ -317,6 +317,12 @@ select.fc-input{font-size:17px;padding:9px 8px;}
       <button onclick="copyBinId()" class="btn-secondary" style="white-space:nowrap;padding:6px 10px;font-size:14px;">Copy</button>
     </div>
     <div id="settings-binid-display" style="font-family:'Courier Prime',monospace;font-size:13px;color:#7a6040;margin-bottom:10px;word-break:break-all;"></div>
+    <label>Sync passcode</label>
+    <div style="display:flex;gap:6px;margin-bottom:4px;">
+      <input type="password" id="settings-passcode" autocomplete="off" autocapitalize="off" placeholder="type your passcode" style="margin-bottom:0;flex:1;">
+      <button onclick="savePasscode()" class="btn-secondary" style="white-space:nowrap;padding:6px 10px;font-size:14px;">Save</button>
+    </div>
+    <div id="passcode-status" style="font-family:'Courier Prime',monospace;font-size:13px;font-weight:700;color:#1a0d00;margin-bottom:10px;"></div>
     <label>Daily Protein Goal (g)</label>
     <input type="number" id="settings-protein-goal" placeholder="185">
     <label>Daily Carbs Goal (g)</label>
@@ -1965,6 +1971,8 @@ function dismissBanner(){document.getElementById('notif-banner').classList.remov
 /* ── SETTINGS ── */
 function openSettings(){
   document.getElementById('settings-binid').value=S.jsonbinBinId||'';
+  document.getElementById('settings-passcode').value='';
+  passStatus(localStorage.getItem(PASS_STORE)?'A passcode is saved on this device.':'No passcode on this device yet.');
   var disp=document.getElementById('settings-binid-display');
   var isDefault=S.jsonbinBinId===DEFAULT_BIN_ID;
   if(disp)disp.textContent=S.jsonbinBinId?('Bin ID: '+S.jsonbinBinId+(isDefault?' (default)':'')):'No bin ID set';
@@ -2468,8 +2476,29 @@ function mergeRemote(remote,fresh){// fresh: this browser had nothing of his yet
 function writePhone(){
   try{localStorage.setItem('ditty_v3',JSON.stringify(S));return true;}catch(e){console.log('[SAVE] failed',e);return false;}
 }
+/* The passcode stays on this device only. It is never part of the synced data. */
+var PASS_STORE='dfjKey';
+function syncHeaders(h,key){
+  h=h||{};var k=key||localStorage.getItem(PASS_STORE);
+  if(k)h['X-DFJ-Key']=encodeURIComponent(k);
+  return h;
+}
+function passStatus(t){var el=document.getElementById('passcode-status');if(el)el.textContent=t;}
+function savePasscode(){
+  var box=document.getElementById('settings-passcode'),k=box.value.trim();
+  if(!k){passStatus('Type the passcode first.');return;}
+  passStatus('Checking...');
+  fetch(JSONBIN_BASE+'b/'+S.jsonbinBinId+'/latest',{cache:'no-store',headers:syncHeaders({},k)}).then(function(r){
+    var a=r.headers.get('X-DFJ-Auth');
+    if(a==='wrong'){passStatus('That passcode does not match. Nothing was saved.');return;}
+    if(a!=='ok'&&a!=='not-set'){passStatus('Could not check it. Nothing was saved. Try again.');return;}
+    localStorage.setItem(PASS_STORE,k);box.value='';
+    passStatus(a==='ok'?'Passcode accepted on this device.':'Saved, but the server has no passcode set yet.');
+    pullSync();
+  }).catch(function(){passStatus('No connection. Nothing was saved.');});
+}
 function getCloud(){
-  return fetch(JSONBIN_BASE+'b/'+S.jsonbinBinId+'/latest').then(function(r){
+  return fetch(JSONBIN_BASE+'b/'+S.jsonbinBinId+'/latest',{headers:syncHeaders()}).then(function(r){
     if(!r.ok)throw new Error('cloud read '+r.status);return r.json();
   }).then(function(data){
     var rec=data&&data.record;
@@ -2510,7 +2539,7 @@ function pushSync(isForce){
     sentAt=editCount;
     return fetch(JSONBIN_BASE+'b/'+S.jsonbinBinId,{
       method:'PUT',
-      headers:{'Content-Type':'application/json'},
+      headers:syncHeaders({'Content-Type':'application/json'}),
       body:JSON.stringify(S)
     });
   }).then(function(res){
@@ -2550,7 +2579,7 @@ function pullSync(){
     syncDone();
   }).catch(function(err){
     console.log('[SYNC] Pull error:',err);
-    syncMsg('offline');
+    if(/ 401$/.test(err&&err.message||''))syncMsg('passcode needed',true);else syncMsg('offline');
     syncDone.again=false;syncDone();
   });
 }
@@ -2601,7 +2630,7 @@ function recoveryReconnect(){
   var recovBtn=document.getElementById('recovery-binid');
   if(recovBtn)recovBtn.disabled=true;
   console.log('[RECOVERY] Validating bin: '+bid);
-  fetch(JSONBIN_BASE+'b/'+bid+'/latest')
+  fetch(JSONBIN_BASE+'b/'+bid+'/latest',{headers:syncHeaders()})
   .then(function(r){return r.json();})
   .then(function(data){
     if(recovBtn)recovBtn.disabled=false;
