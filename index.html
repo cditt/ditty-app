@@ -2183,9 +2183,9 @@ function renderStreak(){
   var el=document.getElementById('streaks');if(!el)return;
   var now=new Date(),lifts=liftDays();
   function box(n,label,done){return '<div class="st'+(done?' done':'')+'"><b>'+n+'</b><span>'+label+'</span></div>';}
-  el.innerHTML=box(dayRun(foodOn),'days of<br>food logged',foodOn(now,true))
-    +box(dayRun(waterOn),'days of<br>'+WATER_GOAL+' oz water',waterOn(now,true))
-    +box(lifts,'lift days<br>this week',lifts>=3);
+  el.innerHTML=box(dayRun(foodOn),(dayRun(foodOn)===1?'day':'days')+' of<br>food logged',foodOn(now,true))
+    +box(dayRun(waterOn),(dayRun(waterOn)===1?'day':'days')+' of<br>'+WATER_GOAL+' oz water',waterOn(now,true))
+    +box(lifts,(lifts===1?'lift day':'lift days')+'<br>this week',lifts>=3);
 }
 function renderGoalCard(){
   var el=document.getElementById('goal-body');if(!el)return;
