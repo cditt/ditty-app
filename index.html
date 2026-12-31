@@ -141,6 +141,15 @@ label{font-family:'Special Elite',cursive;font-size:14px;letter-spacing:2px;text
 .notif-close{position:absolute;top:8px;right:12px;font-size:16px;color:#fff;}
 
 /* STREAK */
+#tab-home .macros-row{display:none;}
+.fold>:first-child{cursor:pointer;display:flex;align-items:center;gap:8px;}
+.fold>:first-child::after{content:'\25BE';font-size:20px;letter-spacing:0;margin-left:auto;}
+.fold.shut>:first-child{margin:0;border:none;padding:4px 0;}
+.fold.shut>:first-child::after{content:'\25B8';}
+.fold.shut>*:not(:first-child){display:none !important;}
+.fold-sum{font-family:'Courier Prime',monospace;font-weight:700;font-size:13px;letter-spacing:0;text-transform:none;color:#7a6040;margin-left:auto;}
+.fold>:first-child .fold-sum+*{margin-left:0;}
+.fold>:first-child:has(.fold-sum)::after{margin-left:0;}
 .streaks{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;}
 .st{border:2px solid #2a1600;text-align:center;padding:8px 2px;background:#fdf6e0;}
 .st b{display:block;font-family:'Bebas Neue',sans-serif;font-weight:400;font-size:44px;line-height:1;color:#b81c1c;}
@@ -1735,7 +1744,7 @@ function render(){
   document.getElementById('water-glasses').textContent=Math.round((S.water||0)/8)+' / 16 glasses';
   document.getElementById('water-pct').textContent=Math.round(wpct)+'%';
   document.getElementById('water-left').textContent=Math.max(WATER_GOAL-Math.round(S.water||0),0)+'oz left';
-  renderLog();renderStreak();renderGoalCard();renderCalChart();renderMacroBars();renderMealBreakdown();renderWeightGraph();renderWorkoutHistory();renderCustomProgramsList();renderSteps();renderStreakChecklist();renderMotivation();renderCheckin();
+  renderLog();renderStreak();renderGoalCard();foldSums();renderCalChart();renderMacroBars();renderMealBreakdown();renderWeightGraph();renderWorkoutHistory();renderCustomProgramsList();renderSteps();renderStreakChecklist();renderMotivation();renderCheckin();
 }
 
 function renderLog(){
@@ -2186,6 +2195,36 @@ function renderStreak(){
   el.innerHTML=box(dayRun(foodOn),(dayRun(foodOn)===1?'day':'days')+' of<br>food logged',foodOn(now,true))
     +box(dayRun(waterOn),(dayRun(waterOn)===1?'day':'days')+' of<br>'+WATER_GOAL+' oz water',waterOn(now,true))
     +box(lifts,(lifts===1?'lift day':'lift days')+'<br>this week',lifts>=3);
+}
+/* Home: what matters stays open, the rest folds to one line. Which ones are open is remembered on this device. */
+var OPEN_KEY='dfjOpen';
+function homeFolds(){
+  function card(id){var el=document.getElementById(id);return el&&el.closest('.card');}
+  return {streaks:card('streaks'),checkin:card('checkin-card'),coach:card('motivation-text'),data:card('safety')};
+}
+function tidyHome(){
+  var home=document.getElementById('tab-home'),stats=home&&home.querySelector('.stats-row');
+  if(!stats)return;
+  var f=homeFolds(),order=[document.getElementById('dash-cals').closest('.card'),document.getElementById('macro-bars').closest('.card'),stats,
+    document.getElementById('home-log').closest('.card'),document.getElementById('goal-card'),f.streaks,f.checkin,f.coach,f.data],i;
+  for(i=0;i<order.length;i++)if(order[i])home.appendChild(order[i]);
+  var open={};try{open=JSON.parse(localStorage.getItem(OPEN_KEY))||{};}catch(e){}
+  Object.keys(f).forEach(function(k){
+    var c=f[k];if(!c)return;
+    c.classList.add('fold');if(!open[k])c.classList.add('shut');
+    var head=c.firstElementChild,sum=document.createElement('span');
+    sum.className='fold-sum';sum.id='sum-'+k;head.appendChild(sum);
+    head.addEventListener('click',function(){
+      open[k]=!c.classList.toggle('shut');
+      try{localStorage.setItem(OPEN_KEY,JSON.stringify(open));}catch(e){}
+    });
+  });
+  foldSums();
+}
+function foldSums(){
+  var a=document.getElementById('sum-streaks'),b=document.getElementById('sum-checkin');
+  if(a){var n=dayRun(foodOn);a.textContent=n+(n===1?' day':' days')+' food';}
+  if(b)b.textContent=getCheckin().days+' / 14 days';
 }
 function renderGoalCard(){
   var el=document.getElementById('goal-body');if(!el)return;
@@ -4247,5 +4286,6 @@ window.addEventListener('load',function(){
   }
 })();
 </script>
+<script>tidyHome();</script>
 </body>
 </html>
