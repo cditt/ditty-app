@@ -42,7 +42,7 @@ body{font-family:'Courier Prime',monospace;background-color:#f0dca8;background-i
 .card::after{content:'';position:absolute;top:3px;left:3px;right:-3px;bottom:-3px;background:#2a1600;z-index:-1;}
 .cal-big{display:flex;align-items:baseline;gap:6px;margin-bottom:6px;}
 .cal-number{font-family:'Bebas Neue',cursive;font-size:80px;line-height:0.9;color:#1a0d00;letter-spacing:2px;}
-.cal-number.over{color:#b81c1c;}
+.cal-number.over{color:#b81c1c;}.cal-number.under{color:#1f6b1f;}
 .cal-unit{font-family:'Special Elite',cursive;font-size:14px;color:#7a6040;letter-spacing:2px;text-transform:uppercase;margin-bottom:4px;}
 .progress-wrap{background:#d9c484;border:1px solid #2a1600;height:16px;overflow:hidden;margin-bottom:6px;}
 .progress-fill{height:100%;background:#b81c1c;transition:width 0.4s;}
@@ -141,6 +141,13 @@ label{font-family:'Special Elite',cursive;font-size:14px;letter-spacing:2px;text
 .notif-close{position:absolute;top:8px;right:12px;font-size:16px;color:#fff;}
 
 /* STREAK */
+.streaks{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;}
+.st{border:2px solid #2a1600;text-align:center;padding:8px 2px;background:#fdf6e0;}
+.st b{display:block;font-family:'Bebas Neue',sans-serif;font-weight:400;font-size:44px;line-height:1;color:#b81c1c;}
+.st span{display:block;font-family:'Courier Prime',monospace;font-weight:700;font-size:13px;color:#3d2a10;}
+.st.done{background:#1a0d00;}.st.done b{color:#e0b040;}.st.done span{color:#f0dca8;}
+.goal-top{display:flex;justify-content:space-between;align-items:baseline;font-family:'Courier Prime',monospace;font-weight:700;color:#3d2a10;}
+.goal-top b{font-family:'Bebas Neue',sans-serif;font-weight:400;font-size:44px;line-height:1;color:#1a0d00;}
 .streak-wrap{display:flex;align-items:center;gap:16px;padding:8px 0;}
 .streak-stamp{border:3px solid #b81c1c;color:#b81c1c;font-family:'Bebas Neue',cursive;font-size:52px;line-height:1;padding:6px 14px;transform:rotate(-2deg);display:inline-block;background:#fdf6e0;}
 .streak-stamp.zero{border-color:#7a6040;color:#7a6040;}
@@ -317,6 +324,7 @@ select.fc-input{font-size:17px;padding:9px 8px;}
       <button onclick="copyBinId()" class="btn-secondary" style="white-space:nowrap;padding:6px 10px;font-size:14px;">Copy</button>
     </div>
     <div id="settings-binid-display" style="font-family:'Courier Prime',monospace;font-size:13px;color:#7a6040;margin-bottom:10px;word-break:break-all;"></div>
+    <div style="display:flex;gap:18px;margin-bottom:12px;font-family:'Courier Prime',monospace;font-weight:700;"><span id="force-sync-btn" onclick="handleSyncBtn()" style="cursor:pointer;color:#1a0d00;text-decoration:underline;font-size:16px;">sync</span><span id="force-reload-btn" onclick="hardReload()" style="cursor:pointer;color:#1a0d00;text-decoration:underline;font-size:16px;">refresh</span></div>
     <label>Sync passcode</label>
     <div style="display:flex;gap:6px;margin-bottom:4px;">
       <input type="password" id="settings-passcode" autocomplete="off" autocapitalize="off" placeholder="type your passcode" style="margin-bottom:0;flex:1;">
@@ -449,7 +457,7 @@ select.fc-input{font-size:17px;padding:9px 8px;}
     <div class="header-inner">
       <div>
         <div class="header-title">Ditty's Fat Journey</div>
-        <div class="header-sub">11am &ndash; 7pm &middot; IF Window &middot; <span id="sync-status"></span> <span id="force-sync-btn" onclick="handleSyncBtn()" style="cursor:pointer;color:#f0dca8;text-decoration:underline;font-size:13px;">sync</span> &middot; <span id="force-reload-btn" onclick="hardReload()" style="cursor:pointer;color:#f0dca8;text-decoration:underline;font-size:13px;">refresh</span></div>
+        <div class="header-sub">Eat 11am &ndash; 7pm <span id="sync-status"></span></div>
       </div>
       <div style="display:flex;align-items:center;gap:8px;">
         <div id="if-pill" class="if-pill if-closed">Closed</div>
@@ -466,13 +474,28 @@ select.fc-input{font-size:17px;padding:9px 8px;}
         <div class="section-title">Calories Today</div>
         <div class="cal-big">
           <div class="cal-number" id="dash-cals">0</div>
-          <div class="cal-unit">eaten</div>
+          <div class="cal-unit" id="dash-unit">calories left</div>
         </div>
         <div class="progress-wrap"><div class="progress-fill" id="cal-bar" style="width:0%"></div></div>
         <div class="cal-meta">
           <span>Goal: 2,000</span>
           <span id="dash-burned-meta">Burned: 0</span>
-          <span class="cal-remaining good" id="dash-remaining">Left: 2,000</span>
+          <span class="cal-remaining good" id="dash-remaining">Eaten: 0</span>
+        </div>
+      </div>
+      <!-- ROAD TO GOAL -->
+      <div class="card" id="goal-card" onclick="openWeightGraph()" style="cursor:pointer;">
+        <div class="section-title">Road to Goal</div>
+        <div id="goal-body"></div>
+      </div>
+      <!-- STREAK + CHART -->
+      <div class="card">
+        <div class="section-title">Streaks</div>
+        <div class="streaks" id="streaks"></div>
+        <div style="font-family:'Special Elite',cursive;font-size:13px;letter-spacing:2px;color:#7a6040;text-transform:uppercase;margin-top:10px;margin-bottom:4px;">7-Day Calories</div>
+        <div class="chart-bars" id="cal-chart"></div>
+        <div style="display:flex;justify-content:space-between;font-family:'Courier Prime',monospace;font-size:13px;color:#7a6040;margin-top:2px;">
+          <span>&#9632; Over goal</span><span style="color:#2a7a2a;">&#9632; Under goal</span><span style="color:#d9c484;">&#9632; No data</span>
         </div>
       </div>
       <div class="card">
@@ -488,25 +511,6 @@ select.fc-input{font-size:17px;padding:9px 8px;}
       </div>
       <!-- 14-DAY CHECK-IN -->
       <div class="card"><div class="section-title">14-Day Check-In</div><div id="checkin-card"></div></div>
-      <!-- STREAK + CHART -->
-      <div class="card">
-        <div class="section-title">Streak &amp; Progress</div>
-        <div class="streak-wrap">
-          <div>
-            <div class="streak-stamp" id="streak-num">0</div>
-            <div class="streak-days" id="streak-label">Day Streak</div>
-          </div>
-          <div class="streak-info">
-            <div class="streak-sub" id="streak-sub">Log food + exercise + weight to start your streak</div>
-            <div id="streak-checklist" style="margin-top:6px;font-family:'Courier Prime',monospace;font-size:14px;line-height:1.8;"></div>
-          </div>
-        </div>
-        <div style="font-family:'Special Elite',cursive;font-size:13px;letter-spacing:2px;color:#7a6040;text-transform:uppercase;margin-top:10px;margin-bottom:4px;">7-Day Calories</div>
-        <div class="chart-bars" id="cal-chart"></div>
-        <div style="display:flex;justify-content:space-between;font-family:'Courier Prime',monospace;font-size:13px;color:#7a6040;margin-top:2px;">
-          <span>&#9632; Over goal</span><span style="color:#2a7a2a;">&#9632; Under goal</span><span style="color:#d9c484;">&#9632; No data</span>
-        </div>
-      </div>
       <div class="stats-row">
         <div class="stat-box"><div class="stat-num" id="stat-water">0</div><div class="stat-label">oz water</div></div>
         <div class="stat-box"><div class="stat-num" id="stat-burned">0</div><div class="stat-label">cal burned</div></div>
@@ -1713,10 +1717,11 @@ function undoQuick(){
 function render(){
   renderQuickFavs();
   var net=S.calories,rem=CAL_GOAL-S.calories,pct=Math.min((S.calories/CAL_GOAL)*100,100);
-  var ce=document.getElementById('dash-cals');ce.textContent=S.calories;ce.className='cal-number'+(S.calories>CAL_GOAL?' over':'');
+  var ce=document.getElementById('dash-cals');ce.textContent=Math.abs(rem).toLocaleString();ce.className='cal-number '+(rem<0?'over':'under');
+  document.getElementById('dash-unit').textContent=rem<0?'calories over':'calories left';
   var bar=document.getElementById('cal-bar');bar.style.width=pct+'%';bar.className='progress-fill'+(S.calories>CAL_GOAL?' over':'');
   document.getElementById('dash-burned-meta').textContent='Burned: '+S.burned;
-  var re=document.getElementById('dash-remaining');re.textContent='Left: '+rem;re.className='cal-remaining'+(rem>=0?' good':'');
+  document.getElementById('dash-remaining').textContent='Eaten: '+S.calories.toLocaleString();
   document.getElementById('macro-p').textContent=Math.round(S.protein||0);
   document.getElementById('macro-c').textContent=Math.round(S.carbs||0);
   document.getElementById('macro-f').textContent=Math.round(S.fat||0);
@@ -1730,7 +1735,7 @@ function render(){
   document.getElementById('water-glasses').textContent=Math.round((S.water||0)/8)+' / 16 glasses';
   document.getElementById('water-pct').textContent=Math.round(wpct)+'%';
   document.getElementById('water-left').textContent=Math.max(WATER_GOAL-Math.round(S.water||0),0)+'oz left';
-  renderLog();renderStreak();renderCalChart();renderMacroBars();renderMealBreakdown();renderWeightGraph();renderWorkoutHistory();renderCustomProgramsList();renderSteps();renderStreakChecklist();renderMotivation();renderCheckin();
+  renderLog();renderStreak();renderGoalCard();renderCalChart();renderMacroBars();renderMealBreakdown();renderWeightGraph();renderWorkoutHistory();renderCustomProgramsList();renderSteps();renderStreakChecklist();renderMotivation();renderCheckin();
 }
 
 function renderLog(){
@@ -2149,39 +2154,60 @@ function switchToTab(name){
 }
 
 /* ── STREAK ── */
-function calcStreak(){
-  if(!S.calHistory)return 0;
-  var streak=0;
-  var d=new Date();
-  var todayHasFood=S.log&&S.log.some(function(l){return l.type==='food';});
-  var todayHasEx=S.log&&S.log.some(function(l){return l.type==='exercise';});
-  var wts=getWeights();
-  var todayHasWeight=weighedOn(d.toDateString(),wts);
-  var todayDone=todayHasFood&&todayHasEx&&todayHasWeight;
-  for(var i=0;i<365;i++){
-    var checkDate=new Date(d);checkDate.setDate(d.getDate()-i);
-    var ds=checkDate.toDateString();
-    if(i===0){if(todayDone)streak++;else break;}
-    else{var entry=S.calHistory[ds];if(entry&&entry.hasFood&&entry.hasEx&&(entry.hasWeight||weighedOn(ds,wts)))streak++;else break;}
+/* A streak counts days in a row. Today only adds once it is done, so it never shows 0 just because the day is young. */
+function dayRun(done){
+  var n=0,d=new Date(),i;
+  for(i=0;i<365;i++){
+    var c=new Date(d);c.setDate(d.getDate()-i);
+    if(done(c,i===0))n++;else if(i>0)break;
   }
-  return streak;
+  return n;
 }
-
+function foodOn(c,today){
+  if(today)return !!(S.log&&S.log.some(function(l){return l.type==='food';}));
+  var e=(S.calHistory||{})[c.toDateString()];return !!(e&&e.hasFood);
+}
+function waterOn(c,today){
+  if(today)return (S.water||0)>=WATER_GOAL;
+  var v=getVault().days[dayKey(c)];return !!(v&&v.water>=WATER_GOAL);
+}
+function liftDays(){// different days with a workout in the last 7
+  var from=new Date();from.setHours(0,0,0,0);from.setDate(from.getDate()-6);
+  var seen={},h=S.workoutHistory||[],i;
+  for(i=0;i<h.length;i++){var d=new Date(h[i].date);if(!isNaN(d.getTime())&&d>=from)seen[d.toDateString()]=1;}
+  if(S.log&&S.log.some(function(l){return l.type==='exercise'&&l.name.indexOf('Steps')===-1;}))seen[new Date().toDateString()]=1;
+  return Object.keys(seen).length;
+}
+function calcStreak(){return dayRun(foodOn);}
 function renderStreak(){
-  var streak=calcStreak();
-  var numEl=document.getElementById('streak-num');
-  var lblEl=document.getElementById('streak-label');
-  var subEl=document.getElementById('streak-sub');
-  if(!numEl)return;
-  numEl.textContent=streak;
-  numEl.className='streak-stamp'+(streak===0?' zero':'');
-  if(lblEl)lblEl.textContent='Day Streak';
-  if(subEl){
-    if(streak===0)subEl.textContent='Log food + exercise + weight to start your streak';
-    else if(streak<7)subEl.textContent='Keep it going. '+streak+' day'+(streak>1?'s':'')+' locked in.';
-    else if(streak<30)subEl.textContent='On a roll. '+streak+' days straight.';
-    else subEl.textContent='BEAST MODE. '+streak+' days. Unstoppable.';
+  var el=document.getElementById('streaks');if(!el)return;
+  var now=new Date(),lifts=liftDays();
+  function box(n,label,done){return '<div class="st'+(done?' done':'')+'"><b>'+n+'</b><span>'+label+'</span></div>';}
+  el.innerHTML=box(dayRun(foodOn),'days of<br>food logged',foodOn(now,true))
+    +box(dayRun(waterOn),'days of<br>'+WATER_GOAL+' oz water',waterOn(now,true))
+    +box(lifts,'lift days<br>this week',lifts>=3);
+}
+function renderGoalCard(){
+  var el=document.getElementById('goal-body');if(!el)return;
+  var goal=S.goalWeight||205,w=getWeights();
+  if(!w.length){el.innerHTML='<p class="log-empty">No weigh-ins yet. Log one in Vitals.</p>';return;}
+  var cur=w[0].lbs,down=round1(START_WEIGHT-cur),go=round1(Math.max(cur-goal,0));
+  var pct=Math.max(0,Math.min(100,(START_WEIGHT-cur)/(START_WEIGHT-goal)*100));
+  var pts=w.slice(0,30).reverse(),svg='';
+  if(pts.length>1){
+    var lo=goal,hi=goal,i;
+    for(i=0;i<pts.length;i++){lo=Math.min(lo,pts[i].lbs);hi=Math.max(hi,pts[i].lbs);}
+    var y=function(v){return (6+(hi-v)/((hi-lo)||1)*68).toFixed(1);},line='';
+    var t0=pts[0].t,span=(pts[pts.length-1].t-t0)||1;
+    for(i=0;i<pts.length;i++)line+=(6+(pts[i].t-t0)/span*288).toFixed(1)+','+y(pts[i].lbs)+' ';
+    svg='<svg viewBox="0 0 300 80" style="width:100%;display:block;margin-top:8px;" aria-label="Weight over time">'
+      +'<line x1="0" x2="300" y1="'+y(goal)+'" y2="'+y(goal)+'" stroke="#2a7a2a" stroke-width="2" stroke-dasharray="5,4"/>'
+      +'<polyline points="'+line+'" fill="none" stroke="#b81c1c" stroke-width="3"/>'
+      +'<circle cx="294" cy="'+y(cur)+'" r="4.5" fill="#1a0d00"/></svg>';
   }
+  el.innerHTML='<div class="goal-top"><span><b>'+Math.abs(down).toFixed(1)+'</b> lb '+(down<0?'up':'down')+'</span><span><b>'+go.toFixed(1)+'</b> to go</span></div>'
+    +'<div class="progress-wrap" style="margin-top:6px;"><div class="progress-fill" style="width:'+pct.toFixed(1)+'%;background:#1f6b1f;"></div></div>'
+    +'<div class="goal-top" style="font-size:14px;"><span>Start '+START_WEIGHT+'</span><span>Now '+cur.toFixed(1)+'</span><span>Goal '+goal+'</span></div>'+svg;
 }
 
 /* ── 7-DAY CAL CHART ── */
