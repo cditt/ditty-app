@@ -265,6 +265,13 @@ select.fc-input{font-size:17px;padding:9px 8px;}
 .food-head{font-family:'Courier Prime',monospace;font-weight:700;font-size:17px;color:#7a1010;margin:14px 0 6px;}
 .food-msg{font-family:'Courier Prime',monospace;font-weight:700;font-size:17px;line-height:1.35;color:#1a0d00;padding:10px;margin:10px 0;background:#f7ecd0;border:2px solid #2a1600;}
 .food-msg.bad{border-color:#b81c1c;}
+.quick-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;}
+.quick-btn{min-height:68px;padding:8px 6px;background:#1a0d00;color:#f0dca8;border:2px solid #2a1600;font-family:'Courier Prime',monospace;font-weight:700;font-size:15px;line-height:1.2;cursor:pointer;overflow-wrap:anywhere;}
+.quick-btn:active{background:#7a1010;}
+.quick-btn em{display:block;font-style:normal;font-family:'Bebas Neue',sans-serif;font-size:22px;letter-spacing:1px;color:#e0b040;margin-top:3px;}
+.quick-undo{display:flex;align-items:center;gap:8px;margin-top:10px;font-size:14px;font-weight:700;}
+.quick-undo span{flex:1;}
+.quick-undo button{min-height:44px;padding:0 18px;background:#fdf6e0;border:2px solid #2a1600;font-family:'Courier Prime',monospace;font-weight:700;font-size:15px;cursor:pointer;}
 .saved-row{display:flex;}.saved-row .food-hit{flex:1;border-bottom-width:2px;margin-bottom:6px;}
 .saved-row button.del{width:52px;margin:0 0 6px;border:2px solid #2a1600;border-left:none;background:#fdf6e0;color:#b81c1c;font-size:20px;font-weight:700;}
 /* Fit + contrast for the larger text */
@@ -521,6 +528,11 @@ select.fc-input{font-size:17px;padding:9px 8px;}
 
     <!-- LOG TAB -->
     <div id="tab-log" class="tab-content">
+      <div class="card" id="quick-card" style="display:none;">
+        <div class="section-title">One-Tap Favorites</div>
+        <div id="quick-favs" class="quick-grid"></div>
+        <div id="quick-undo" class="quick-undo" style="display:none;"><span id="quick-undo-text"></span><button onclick="undoQuick()">Undo</button></div>
+      </div>
       <div class="food-modes">
         <button class="food-mode active" id="mode-search-btn" onclick="setMode('search')">Search</button>
         <button class="food-mode" id="mode-scan-btn" onclick="setMode('scan')">Scan</button>
@@ -1667,7 +1679,33 @@ function updateIF(){
 }
 
 
+var QUICK={id:'',at:0,timer:0};
+function renderQuickFavs(){
+  var card=document.getElementById('quick-card');if(!card)return;
+  var sf=S.savedFoods||[],html='';
+  for(var i=0;i<sf.length;i++)html+='<button class="quick-btn" onclick="quickLog('+i+')">'+cleanName(sf[i].name)+'<em>'+(sf[i].calories||0)+' cal</em></button>';
+  document.getElementById('quick-favs').innerHTML=html;
+  card.style.display=sf.length?'block':'none';
+}
+function quickLog(i){// one tap logs one serving, right now
+  var f=(S.savedFoods||[])[i];if(!f||Date.now()-QUICK.at<800)return;// a double tap counts once
+  QUICK.at=Date.now();
+  pushFood({name:f.name,calories:f.calories,protein:f.protein,carbs:f.carbs,fat:f.fat,category:f.category,time:showTime(nowInput())});
+  var row=S.log[S.log.length-1];
+  recalcFood();save();render();
+  QUICK.id=row.id;
+  document.getElementById('quick-undo-text').textContent='Added '+row.name+', '+row.calories+' cal. '+(CAL_GOAL>=S.calories?(CAL_GOAL-S.calories)+' left today.':(S.calories-CAL_GOAL)+' over today.');
+  document.getElementById('quick-undo').style.display='flex';
+  clearTimeout(QUICK.timer);QUICK.timer=setTimeout(hideQuickUndo,15000);
+}
+function hideQuickUndo(){QUICK.id='';document.getElementById('quick-undo').style.display='none';}
+function undoQuick(){
+  for(var i=0;i<S.log.length;i++)if(S.log[i].id===QUICK.id){markGone(S.log[i]);S.log.splice(i,1);recalcFood();keepDay(true);save();render();break;}
+  hideQuickUndo();
+}
+
 function render(){
+  renderQuickFavs();
   var net=S.calories,rem=CAL_GOAL-S.calories,pct=Math.min((S.calories/CAL_GOAL)*100,100);
   var ce=document.getElementById('dash-cals');ce.textContent=S.calories;ce.className='cal-number'+(S.calories>CAL_GOAL?' over':'');
   var bar=document.getElementById('cal-bar');bar.style.width=pct+'%';bar.className='progress-fill'+(S.calories>CAL_GOAL?' over':'');
@@ -1819,7 +1857,7 @@ function deleteSavedFood(idx){
   if(!confirm('Remove '+S.savedFoods[idx].name+'?'))return;
   markRemoved('f:'+S.savedFoods[idx].name);
   S.savedFoods.splice(idx,1);
-  save();renderSavedFoods();
+  save();renderSavedFoods();renderQuickFavs();
 }
 
 function saveFoodToFavorites(name,cal,protein,carbs,fat,cat){
@@ -1830,6 +1868,7 @@ function saveFoodToFavorites(name,cal,protein,carbs,fat,cat){
   markRemoved('f:'+name,true);
   S.savedFoods.push({name:name,calories:cal||0,protein:protein||0,carbs:carbs||0,fat:fat||0,category:cat||'snacks'});
   save();
+  renderQuickFavs();
   alert(name+' saved to favorites!');
 }
 
